@@ -347,7 +347,6 @@ async def process_single(
     file:  UploadFile = File(...),
     level: str        = Form(default='Moderado'),
     bpm:   float      = Form(default=120.0),
-    _auth = Depends(require_auth),
 ):
     """Archivo unico — devuelve WAV directo."""
     ext = Path(file.filename).suffix.lower()
@@ -387,7 +386,6 @@ async def process_batch(
     files: list[UploadFile] = File(...),
     level: str              = Form(default='Moderado'),
     bpm:   float            = Form(default=120.0),
-    _auth = Depends(require_auth),
 ):
     if not files:
         raise HTTPException(400, 'Sin archivos')

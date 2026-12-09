@@ -15,15 +15,12 @@ async function initAuth() {
     if (!cfg.supabase_url || !cfg.supabase_key) return;
     _supabase = window.supabase.createClient(cfg.supabase_url, cfg.supabase_key);
     const { data: { session } } = await _supabase.auth.getSession();
-    if (!session) {
-      window.location.replace('/login.html');
-      return;
+    if (session) {
+      _authToken = session.access_token;
+      _supabase.auth.onAuthStateChange((_event, s) => {
+        _authToken = s ? s.access_token : null;
+      });
     }
-    _authToken = session.access_token;
-    _supabase.auth.onAuthStateChange((_event, s) => {
-      _authToken = s ? s.access_token : null;
-      if (!s) window.location.replace('/login.html');
-    });
   } catch (_) {
     // Sin Supabase configurado — continuar sin auth
   }
