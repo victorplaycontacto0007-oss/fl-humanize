@@ -1,10 +1,8 @@
 """
-FL Humanize — Backend API v2
-FastAPI server con soporte de procesamiento por lotes.
-- /process      : procesa un solo archivo
-- /process-batch: recibe multiples .wav, los procesa uno a uno,
-                  devuelve un ZIP con todos los resultados
-- /batch/{id}   : SSE stream del progreso en tiempo real
+FL Humanize — Backend API v4
+Soporta MP3/WAV/FLAC/M4A, conversion automatica a WAV,
+procesamiento con preset BandLab, almacenamiento en Supabase
+y progreso en tiempo real via SSE con 5 etapas.
 """
 import os
 import uuid
@@ -15,13 +13,13 @@ import zipfile
 import asyncio
 import json
 from pathlib import Path
-from typing import Dict
+from typing import Optional
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI(title='FL Humanize API', version='2.0')
+app = FastAPI(title='FL Humanize API', version='4.0')
 
 app.add_middleware(
     CORSMiddleware,
@@ -31,7 +29,44 @@ app.add_middleware(
 )
 
 # ---------------------------------------------------------------------------
-# Rutas de binarios
+# Supabase (opcional — si no hay credenciales, se salta el guardado)
+# ---------------------------------------------------------------------------
+SUPABASE_URL    = os.environ.get('SUPABASE_URL', '')
+SUPABASE_KEY    = os.environ.get('SUPABASE_KEY', '')
+SUPABASE_BUCKET = os.environ.get('SUPABASE_BUCKET', 'fl-humanize')
+_supa = None
+
+def get_supabase():
+    global _supa
+    if _supa is None and SUPABASE_URL and SUPABASE_KEY:
+        try:
+            from supabase import create_client
+            _supa = create_client(SUPABASE_URL, SUPABASE_KEY)
+        except Exception:
+            _supa = None
+    return _supa
+
+
+def upload_to_supabase(local_path: str, remote_name: str) -> Optional[str]:
+    """Sube un archivo a Supabase Storage. Devuelve la URL publica o None."""
+    sb = get_supabase()
+    if not sb:
+        return None
+    try:
+        with open(local_path, 'rb') as f:
+            data = f.read()
+        sb.storage.from_(SUPABASE_BUCKET).upload(
+            path=remote_name,
+            file=data,
+            file_options={'content-type': 'audio/wav', 'upsert': 'true'},
+        )
+        res = sb.storage.from_(SUPABASE_BUCKET).get_public_url(remote_name)
+        return res
+    except Exception:
+        return None
+
+# ---------------------------------------------------------------------------
+# Binarios
 # ---------------------------------------------------------------------------
 _BASE = Path(__file__).parent
 _BIN  = _BASE / 'bin'
@@ -46,11 +81,23 @@ FFMPEG  = _resolve('ffmpeg')
 FFPROBE = _resolve('ffprobe')
 
 # ---------------------------------------------------------------------------
-# Estado de trabajos en memoria (suficiente para plan free)
+# Estado de trabajos
 # ---------------------------------------------------------------------------
-# { job_id: { 'total': N, 'done': N, 'current': str, 'status': str,
-#             'results': [...], 'zip_path': str, 'tmp_dir': str } }
-JOBS: Dict[str, dict] = {}
+# job = {
+#   total, done, status, error,
+#   files: [ { name, stage, pct, ok, error, url } ],
+#   zip_path, tmp_dir
+# }
+JOBS = {}
+
+STAGES = ['upload', 'convert', 'process', 'save', 'done']
+STAGE_LABELS = {
+    'upload':  'Subiendo canción',
+    'convert': 'Convirtiendo MP3 a WAV',
+    'process': 'Procesando y humanizando',
+    'save':    'Guardando en Supabase',
+    'done':    'Completado',
+}
 
 # ---------------------------------------------------------------------------
 # Niveles
@@ -62,7 +109,7 @@ LEVELS = {
         desser_freq=13932, desser_thresh=-28,
         eq3_low=1.5, eq3_mid=0.3, eq3_high=0.2,
         delay1_time=100, delay1_fb=0.20, delay1_hp=200, delay1_lp=4000, delay1_wet=0.08,
-        geq_bands=dict(b100=1, b200=0, b400=0, b800=0, b1600=-1, b3200=0, b6400=0),
+        geq_bands=dict(b100=1,b200=0,b400=0,b800=0,b1600=-1,b3200=0,b6400=0),
         reverb_mix=0.12, reverb_size=0.40,
         delay2_beat=0.5, delay2_spread=0.85, delay2_wet=0.08, delay2_vol=1.2,
         target_lufs=-14.0,
@@ -73,7 +120,7 @@ LEVELS = {
         desser_freq=13932, desser_thresh=-26,
         eq3_low=2.0, eq3_mid=0.5, eq3_high=0.3,
         delay1_time=130, delay1_fb=0.25, delay1_hp=200, delay1_lp=4000, delay1_wet=0.10,
-        geq_bands=dict(b100=1, b200=1, b400=0, b800=0, b1600=-1, b3200=0, b6400=0),
+        geq_bands=dict(b100=1,b200=1,b400=0,b800=0,b1600=-1,b3200=0,b6400=0),
         reverb_mix=0.18, reverb_size=0.50,
         delay2_beat=0.5, delay2_spread=0.85, delay2_wet=0.12, delay2_vol=1.5,
         target_lufs=-12.0,
@@ -84,7 +131,7 @@ LEVELS = {
         desser_freq=13932, desser_thresh=-22,
         eq3_low=2.5, eq3_mid=0.8, eq3_high=0.5,
         delay1_time=160, delay1_fb=0.30, delay1_hp=200, delay1_lp=4000, delay1_wet=0.12,
-        geq_bands=dict(b100=1, b200=1, b400=1, b800=0, b1600=-2, b3200=0, b6400=0),
+        geq_bands=dict(b100=1,b200=1,b400=1,b800=0,b1600=-2,b3200=0,b6400=0),
         reverb_mix=0.22, reverb_size=0.55,
         delay2_beat=0.5, delay2_spread=0.85, delay2_wet=0.15, delay2_vol=1.8,
         target_lufs=-10.0,
@@ -92,39 +139,47 @@ LEVELS = {
 }
 
 # ---------------------------------------------------------------------------
-# Motor
+# Motor de audio
 # ---------------------------------------------------------------------------
+
+def convert_to_wav(src: str, dst: str):
+    """Convierte cualquier formato a WAV PCM 16-bit 44100 Hz."""
+    cmd = [FFMPEG, '-hide_banner', '-loglevel', 'error', '-y',
+           '-i', src, '-acodec', 'pcm_s16le', '-ar', '44100', '-ac', '2', dst]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError('Conversion fallida: ' + r.stderr.strip()[-300:])
+
 
 def build_chain(lvl: dict, bpm: float) -> list:
     p = lvl
     pitch_sc   = 2 ** (p['pitch_st'] / 12)
-    pitch_filt = 'rubberband=tempo=1.0:pitch={:.6f}'.format(pitch_sc)
-
-    speed      = p['speed']
-    speed_filt = 'atempo={:.4f}'.format(speed) if speed != 1.0 else None
-
-    gate   = 'agate=threshold={:.1f}dB:attack=5:release=200:ratio=10'.format(p['gate_thresh'])
-    comp   = ('acompressor=threshold={th}dB:ratio={r}:attack={a}'
-              ':release={rel}:makeup=1:knee=4').format(
-        th=p['comp_thresh'], r=p['comp_ratio'],
-        a=p['comp_attack'],  rel=p['comp_release'])
-    desser = 'equalizer=f={f}:width_type=q:width=3.0:g={g:.1f}'.format(
-        f=p['desser_freq'], g=max(-6, p['desser_thresh'] / 5))
-    eq3    = ','.join([
-        'lowshelf=f=250:width_type=s:width=1:g={:.1f}'.format(p['eq3_low']),
-        'equalizer=f=1000:width_type=o:width=2:g={:.1f}'.format(p['eq3_mid']),
-        'highshelf=f=4000:width_type=s:width=1:g={:.1f}'.format(p['eq3_high']),
-    ])
-
-    d1t    = p['delay1_time']
-    d1w    = p['delay1_wet']
-    delay1 = ('aecho=in_gain=1.0:out_gain=1.0'
-               ':delays={}|{}:decays={:.3f}|{:.3f}').format(
-        d1t, int(d1t * 1.15), d1w, d1w * 0.7)
-    df1    = 'highpass=f={},lowpass=f={}'.format(p['delay1_hp'], p['delay1_lp'])
-
-    gb  = p['geq_bands']
-    geq = ','.join([
+    chain      = ['rubberband=tempo=1.0:pitch={:.6f}'.format(pitch_sc)]
+    if p['speed'] != 1.0:
+        chain.append('atempo={:.4f}'.format(p['speed']))
+    chain += [
+        'agate=threshold={:.1f}dB:attack=5:release=200:ratio=10'.format(p['gate_thresh']),
+        ('acompressor=threshold={th}dB:ratio={r}:attack={a}'
+         ':release={rel}:makeup=1:knee=4').format(
+            th=p['comp_thresh'], r=p['comp_ratio'],
+            a=p['comp_attack'],  rel=p['comp_release']),
+        'equalizer=f={f}:width_type=q:width=3.0:g={g:.1f}'.format(
+            f=p['desser_freq'], g=max(-6, p['desser_thresh']/5)),
+        ','.join([
+            'lowshelf=f=250:width_type=s:width=1:g={:.1f}'.format(p['eq3_low']),
+            'equalizer=f=1000:width_type=o:width=2:g={:.1f}'.format(p['eq3_mid']),
+            'highshelf=f=4000:width_type=s:width=1:g={:.1f}'.format(p['eq3_high']),
+        ]),
+    ]
+    d1t = p['delay1_time']
+    d1w = p['delay1_wet']
+    chain += [
+        ('aecho=in_gain=1.0:out_gain=1.0:delays={}|{}:decays={:.3f}|{:.3f}').format(
+            d1t, int(d1t*1.15), d1w, d1w*0.7),
+        'highpass=f={},lowpass=f={}'.format(p['delay1_hp'], p['delay1_lp']),
+    ]
+    gb = p['geq_bands']
+    chain.append(','.join([
         'equalizer=f=100:width_type=o:width=1:g={:.1f}'.format(gb['b100']),
         'equalizer=f=200:width_type=o:width=1:g={:.1f}'.format(gb['b200']),
         'equalizer=f=400:width_type=o:width=1:g={:.1f}'.format(gb['b400']),
@@ -132,33 +187,25 @@ def build_chain(lvl: dict, bpm: float) -> list:
         'equalizer=f=1600:width_type=o:width=1:g={:.1f}'.format(gb['b1600']),
         'equalizer=f=3200:width_type=o:width=1:g={:.1f}'.format(gb['b3200']),
         'equalizer=f=6400:width_type=o:width=1:g={:.1f}'.format(gb['b6400']),
-    ])
-
-    rev_mix = p['reverb_mix']
-    rev_d1  = int(20 + p['reverb_size'] * 60)
-    reverb  = ('aecho=in_gain={dry:.3f}:out_gain=1.0'
-               ':delays={d1}|{d2}|{d3}:decays={w1:.3f}|{w2:.3f}|{w3:.3f}').format(
-        dry=1.0 - rev_mix * 0.3,
-        d1=rev_d1, d2=int(rev_d1*1.5), d3=int(rev_d1*2.3),
-        w1=rev_mix, w2=rev_mix*0.5, w3=rev_mix*0.25)
-
-    beat_ms = int(60000 / bpm / 2)
-    d2w     = p['delay2_wet']
-    delay2  = ('aecho=in_gain=1.0:out_gain={vol:.3f}'
-               ':delays={dL}|{dR}:decays={w:.3f}|{w2:.3f}').format(
-        vol=p['delay2_vol'] / 2,
-        dL=beat_ms, dR=int(beat_ms * 1.07),
-        w=d2w, w2=d2w * p['delay2_spread'])
-
-    loudnorm = 'loudnorm=I={:.1f}:TP=-0.3:LRA=11:print_format=none'.format(p['target_lufs'])
-    limiter  = 'alimiter=limit=0.98:attack=5:release=50:level=0'
-    dither   = 'aresample=resampler=swr:precision=28:dither_method=triangular'
-
-    chain = [pitch_filt]
-    if speed_filt:
-        chain.append(speed_filt)
-    chain += [gate, comp, desser, eq3, delay1, df1, geq,
-              reverb, delay2, loudnorm, limiter, 'aresample=44100', dither]
+    ]))
+    rm  = p['reverb_mix']
+    rd1 = int(20 + p['reverb_size']*60)
+    chain.append(('aecho=in_gain={dry:.3f}:out_gain=1.0'
+                  ':delays={d1}|{d2}|{d3}:decays={w1:.3f}|{w2:.3f}|{w3:.3f}').format(
+        dry=1.0-rm*0.3, d1=rd1, d2=int(rd1*1.5), d3=int(rd1*2.3),
+        w1=rm, w2=rm*0.5, w3=rm*0.25))
+    bm = int(60000/bpm/2)
+    d2 = p['delay2_wet']
+    chain.append(('aecho=in_gain=1.0:out_gain={vol:.3f}'
+                  ':delays={dL}|{dR}:decays={w:.3f}|{w2:.3f}').format(
+        vol=p['delay2_vol']/2, dL=bm, dR=int(bm*1.07),
+        w=d2, w2=d2*p['delay2_spread']))
+    chain += [
+        'loudnorm=I={:.1f}:TP=-0.3:LRA=11:print_format=none'.format(p['target_lufs']),
+        'alimiter=limit=0.98:attack=5:release=50:level=0',
+        'aresample=44100',
+        'aresample=resampler=swr:precision=28:dither_method=triangular',
+    ]
     return chain
 
 
@@ -172,50 +219,135 @@ def process_file(src: str, dst: str, level: str, bpm: float):
         raise RuntimeError(r.stderr.strip()[-400:])
 
 # ---------------------------------------------------------------------------
-# Endpoints — archivo unico
+# Helpers de jobs
+# ---------------------------------------------------------------------------
+
+def new_file_state(name: str) -> dict:
+    return {
+        'name':  name,
+        'stage': 'upload',   # upload | convert | process | save | done | error
+        'pct':   0,
+        'ok':    False,
+        'error': None,
+        'url':   None,       # URL de Supabase si se guardo
+        'size':  None,
+    }
+
+
+def emit(job: dict) -> str:
+    return 'data: {}\n\n'.format(json.dumps({
+        'total':   job['total'],
+        'done':    job['done'],
+        'status':  job['status'],
+        'files':   job['files'],
+        'zip_path': bool(job.get('zip_path')),
+    }))
+
+# ---------------------------------------------------------------------------
+# Worker de un archivo con etapas
+# ---------------------------------------------------------------------------
+
+async def process_one_staged(job: dict, file_state: dict,
+                              raw_path: str, out_dir: str,
+                              level: str, bpm: float):
+    name  = file_state['name']
+    base  = Path(name).stem
+    ext   = Path(name).suffix.lower()
+    is_mp3 = ext in ('.mp3', '.flac', '.m4a', '.aac', '.ogg')
+
+    wav_path = raw_path
+    out_path = os.path.join(out_dir, base + '_humanized.wav')
+
+    try:
+        # ── Etapa 1: subida ya hecha (marcamos completada) ──────────────
+        file_state['stage'] = 'upload'
+        file_state['pct']   = 100
+
+        # ── Etapa 2: convertir si no es WAV ────────────────────────────
+        if is_mp3:
+            file_state['stage'] = 'convert'
+            file_state['pct']   = 0
+            wav_path = raw_path.rsplit('.', 1)[0] + '_conv.wav'
+            await asyncio.to_thread(convert_to_wav, raw_path, wav_path)
+            file_state['pct'] = 100
+        else:
+            file_state['stage'] = 'convert'
+            file_state['pct']   = 100   # skip — ya es WAV
+
+        # ── Etapa 3: procesar ───────────────────────────────────────────
+        file_state['stage'] = 'process'
+        file_state['pct']   = 0
+        await asyncio.to_thread(process_file, wav_path, out_path, level, bpm)
+        file_state['pct']   = 100
+
+        # ── Etapa 4: guardar en Supabase ────────────────────────────────
+        file_state['stage'] = 'save'
+        file_state['pct']   = 0
+        remote_name = '{}/{}'.format(str(uuid.uuid4())[:8], base + '_humanized.wav')
+        pub_url = await asyncio.to_thread(upload_to_supabase, out_path, remote_name)
+        file_state['url']  = pub_url
+        file_state['pct']  = 100
+
+        # ── Etapa 5: done ───────────────────────────────────────────────
+        file_state['stage'] = 'done'
+        file_state['pct']   = 100
+        file_state['ok']    = True
+        file_state['size']  = os.path.getsize(out_path)
+
+    except Exception as e:
+        file_state['stage'] = 'error'
+        file_state['error'] = str(e)[:200]
+
+    job['done'] += 1
+
+# ---------------------------------------------------------------------------
+# Endpoints
 # ---------------------------------------------------------------------------
 
 @app.get('/health')
 def health():
-    return {'status': 'ok'}
+    sb = 'conectado' if get_supabase() else 'no configurado'
+    return {'status': 'ok', 'supabase': sb}
 
 
 @app.post('/process')
-async def process(
+async def process_single(
     file:  UploadFile = File(...),
     level: str        = Form(default='Moderado'),
     bpm:   float      = Form(default=120.0),
 ):
-    if not file.filename.lower().endswith('.wav'):
-        raise HTTPException(400, 'Solo se aceptan archivos .wav')
+    """Archivo unico — devuelve WAV directo."""
+    ext = Path(file.filename).suffix.lower()
+    if ext not in ('.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg'):
+        raise HTTPException(400, 'Formato no soportado')
     if level not in LEVELS:
         raise HTTPException(400, 'Nivel invalido')
-    if not (40 <= bpm <= 300):
+    if not 40 <= bpm <= 300:
         raise HTTPException(400, 'BPM entre 40 y 300')
 
     tmp = tempfile.mkdtemp()
     try:
-        src = os.path.join(tmp, 'in.wav')
-        dst = os.path.join(tmp, 'out.wav')
+        raw  = os.path.join(tmp, 'in' + ext)
+        wav  = os.path.join(tmp, 'in.wav')
+        out  = os.path.join(tmp, 'out.wav')
         content = await file.read()
-        if len(content) > 150 * 1024 * 1024:
-            raise HTTPException(413, 'Maximo 150 MB por archivo')
-        with open(src, 'wb') as f:
-            f.write(content)
-        process_file(src, dst, level, bpm)
+        if len(content) > 150*1024*1024:
+            raise HTTPException(413, 'Maximo 150 MB')
+        with open(raw, 'wb') as f: f.write(content)
+        if ext != '.wav':
+            await asyncio.to_thread(convert_to_wav, raw, wav)
+        else:
+            wav = raw
+        await asyncio.to_thread(process_file, wav, out, level, bpm)
         base = Path(file.filename).stem
-        return FileResponse(dst, media_type='audio/wav',
-                            filename=base + '_humanized.wav')
+        return FileResponse(out, media_type='audio/wav',
+                            filename=base+'_humanized.wav')
     except HTTPException:
-        shutil.rmtree(tmp, ignore_errors=True)
-        raise
+        shutil.rmtree(tmp, ignore_errors=True); raise
     except Exception as e:
         shutil.rmtree(tmp, ignore_errors=True)
         raise HTTPException(500, str(e))
 
-# ---------------------------------------------------------------------------
-# Endpoints — lote
-# ---------------------------------------------------------------------------
 
 @app.post('/process-batch')
 async def process_batch(
@@ -224,125 +356,111 @@ async def process_batch(
     bpm:   float            = Form(default=120.0),
 ):
     if not files:
-        raise HTTPException(400, 'No se recibieron archivos')
+        raise HTTPException(400, 'Sin archivos')
     if level not in LEVELS:
         raise HTTPException(400, 'Nivel invalido')
-    if not (40 <= bpm <= 300):
+    if not 40 <= bpm <= 300:
         raise HTTPException(400, 'BPM entre 40 y 300')
 
-    # Validar que todos sean .wav y no superen limite
-    total_size = 0
-    for f in files:
-        if not f.filename.lower().endswith('.wav'):
-            raise HTTPException(400, '{} no es un .wav'.format(f.filename))
-        total_size += f.size or 0
-    if total_size > 500 * 1024 * 1024:
-        raise HTTPException(413, 'El lote supera 500 MB en total')
+    total_size = sum(f.size or 0 for f in files)
+    if total_size > 500*1024*1024:
+        raise HTTPException(413, 'Lote supera 500 MB')
 
-    # Crear job
     job_id  = str(uuid.uuid4())
     tmp_dir = tempfile.mkdtemp()
+    out_dir = os.path.join(tmp_dir, 'out')
+    os.makedirs(out_dir)
+
+    file_states = []
+    saved_files = []
+    for f in files:
+        ext = Path(f.filename).suffix.lower()
+        if ext not in ('.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg'):
+            continue
+        content = await f.read()
+        raw = os.path.join(tmp_dir, 'in_' + f.filename)
+        with open(raw, 'wb') as fh: fh.write(content)
+        fs = new_file_state(f.filename)
+        file_states.append(fs)
+        saved_files.append((fs, raw))
+
+    if not file_states:
+        raise HTTPException(400, 'Ningún archivo valido')
+
     JOBS[job_id] = {
-        'total':    len(files),
+        'total':    len(file_states),
         'done':     0,
-        'current':  '',
         'status':   'processing',
-        'results':  [],
+        'files':    file_states,
         'zip_path': None,
         'tmp_dir':  tmp_dir,
-        'error':    None,
     }
 
-    # Guardar todos los archivos en disco
-    saved = []
-    for f in files:
-        content = await f.read()
-        path = os.path.join(tmp_dir, 'in_' + f.filename)
-        with open(path, 'wb') as fh:
-            fh.write(content)
-        saved.append((f.filename, path))
+    asyncio.create_task(
+        _batch_worker(job_id, saved_files, out_dir, level, bpm, tmp_dir))
 
-    # Procesar en background
-    asyncio.create_task(_batch_worker(job_id, saved, level, bpm, tmp_dir))
-
-    return {'job_id': job_id, 'total': len(files)}
+    return {'job_id': job_id, 'total': len(file_states)}
 
 
-async def _batch_worker(job_id: str, files: list, level: str, bpm: float, tmp_dir: str):
-    job      = JOBS[job_id]
-    out_dir  = os.path.join(tmp_dir, 'out')
-    os.makedirs(out_dir, exist_ok=True)
+async def _batch_worker(job_id, saved_files, out_dir, level, bpm, tmp_dir):
+    job = JOBS[job_id]
+    for fs, raw in saved_files:
+        await process_one_staged(job, fs, raw, out_dir, level, bpm)
 
-    for name, src in files:
-        base = Path(name).stem
-        dst  = os.path.join(out_dir, base + '_humanized.wav')
-        job['current'] = name
-        try:
-            await asyncio.to_thread(process_file, src, dst, level, bpm)
-            job['results'].append({'name': name, 'ok': True})
-        except Exception as e:
-            job['results'].append({'name': name, 'ok': False, 'error': str(e)})
-        job['done'] += 1
-
-    # Crear ZIP
+    # ZIP
     zip_path = os.path.join(tmp_dir, 'humanized_batch.zip')
-    with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
-        for f in os.listdir(out_dir):
-            zf.write(os.path.join(out_dir, f), f)
+    ok_files = [f for f in os.listdir(out_dir) if f.endswith('.wav')]
+    if ok_files:
+        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+            for fn in ok_files:
+                zf.write(os.path.join(out_dir, fn), fn)
+        job['zip_path'] = zip_path
 
-    job['zip_path'] = zip_path
-    job['status']   = 'done'
-    job['current']  = ''
+    job['status'] = 'done'
 
 
 @app.get('/batch/{job_id}/progress')
 async def batch_progress(job_id: str):
-    """SSE stream — envia eventos de progreso en tiempo real."""
     if job_id not in JOBS:
         raise HTTPException(404, 'Job no encontrado')
+    job = JOBS[job_id]
 
-    async def event_stream():
+    async def stream():
         while True:
-            job = JOBS.get(job_id)
-            if not job:
-                break
-            data = {
-                'total':   job['total'],
-                'done':    job['done'],
-                'current': job['current'],
-                'status':  job['status'],
-                'results': job['results'],
-            }
-            yield 'data: {}\n\n'.format(json.dumps(data))
+            yield emit(job)
             if job['status'] == 'done':
                 break
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(0.4)
 
-    return StreamingResponse(event_stream(),
-                             media_type='text/event-stream',
-                             headers={'Cache-Control': 'no-cache',
-                                      'X-Accel-Buffering': 'no'})
+    return StreamingResponse(stream(), media_type='text/event-stream',
+                             headers={'Cache-Control':'no-cache',
+                                      'X-Accel-Buffering':'no'})
 
 
 @app.get('/batch/{job_id}/download')
 async def batch_download(job_id: str):
-    """Descarga el ZIP con todos los archivos procesados."""
     job = JOBS.get(job_id)
-    if not job:
-        raise HTTPException(404, 'Job no encontrado')
-    if job['status'] != 'done':
-        raise HTTPException(425, 'El procesamiento no ha terminado aun')
-    if not job['zip_path'] or not os.path.exists(job['zip_path']):
-        raise HTTPException(500, 'ZIP no encontrado')
+    if not job: raise HTTPException(404, 'Job no encontrado')
+    if job['status'] != 'done': raise HTTPException(425, 'No terminado')
+    if not job.get('zip_path'): raise HTTPException(500, 'ZIP no disponible')
     return FileResponse(job['zip_path'], media_type='application/zip',
                         filename='fl_humanize_batch.zip')
+
+
+@app.get('/batch/{job_id}/file/{filename}')
+async def download_single_file(job_id: str, filename: str):
+    """Descarga un archivo individual del lote."""
+    job = JOBS.get(job_id)
+    if not job: raise HTTPException(404, 'Job no encontrado')
+    p = os.path.join(job['tmp_dir'], 'out', filename)
+    if not os.path.exists(p): raise HTTPException(404, 'Archivo no encontrado')
+    return FileResponse(p, media_type='audio/wav', filename=filename)
 
 
 # Servir frontend
 _FRONTEND = _BASE.parent / 'frontend'
 if _FRONTEND.exists():
     app.mount('/', StaticFiles(directory=str(_FRONTEND), html=True), name='static')
-
 
 if __name__ == '__main__':
     import uvicorn

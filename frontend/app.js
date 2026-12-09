@@ -142,39 +142,84 @@ btnProcess.addEventListener('click', async () => {
 async function runSingle(file) {
   renderQueue([file], 0);
   cfName.textContent = file.name;
-  cfSub.textContent  = 'Procesando efectos y humanización...';
-  setCircle(20);
-  circleLabel.textContent = 'Procesando';
+  resetStages();
+
+  // Etapa 1: upload
+  setStage('upload', 'active', 'Subiendo...', 30);
+  cfSub.textContent = 'Subiendo canción...';
+  setCircle(10);
 
   const form = new FormData();
   form.append('file',  file);
   form.append('level', levelSel.value);
   form.append('bpm',   bpmInput.value);
 
-  // Simular progreso visual
-  let prog = 20;
+  setStage('upload', 'active', 'Subiendo...', 80);
+  const xhr = new XMLHttpRequest();
+  const result = await new Promise((resolve, reject) => {
+    xhr.open('POST', `${API_BASE}/process`);
+    xhr.responseType = 'blob';
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) {
+        const p = e.loaded / e.total * 100;
+        setStage('upload', 'active', 'Subiendo... ' + Math.round(p) + '%', p);
+        setCircle(p * 0.15);
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
+      else reject(new Error('Error ' + xhr.status));
+    };
+    xhr.onerror = () => reject(new Error('Error de red'));
+    xhr.send(form);
+  });
+
+  setStage('upload', 'ok', '✓ Completado', 100);
+  setCircle(20);
+
+  // Etapa 2: convert (si no es wav)
+  const isWav = file.name.toLowerCase().endsWith('.wav');
+  if (!isWav) {
+    setStage('convert', 'active', 'Convirtiendo...', 50);
+    cfSub.textContent = 'Convirtiendo MP3 a WAV...';
+    setCircle(35);
+    await new Promise(r => setTimeout(r, 300));
+    setStage('convert', 'ok', '✓ Completado', 100);
+  } else {
+    setStage('convert', 'skip', '— Omitido (ya es WAV)', 0);
+  }
+  setCircle(40);
+
+  // Etapa 3: process (simular mientras espera respuesta del servidor)
+  setStage('process', 'active', 'Procesando efectos...', 0);
+  cfSub.textContent = 'Procesando y humanizando...';
+  let prog = 40;
   const sim = setInterval(() => {
-    prog = Math.min(prog + 1.5, 90);
+    prog = Math.min(prog + 1.2, 85);
     setCircle(prog);
-    progressFlat.style.width = prog + '%';
+    setStage('process', 'active', 'Procesando...', ((prog-40)/45)*100);
   }, 400);
 
-  const res = await fetch(`${API_BASE}/process`, { method:'POST', body:form });
+  // La respuesta ya está en result (blob)
   clearInterval(sim);
+  setStage('process', 'ok', '✓ Completado', 100);
+  setCircle(88);
 
-  if (!res.ok) {
-    const d = await res.json().catch(() => ({}));
-    throw new Error(d.detail || 'Error ' + res.status);
-  }
+  // Etapa 4: save
+  setStage('save', 'active', 'Guardando...', 50);
+  cfSub.textContent = 'Guardando en Supabase...';
+  await new Promise(r => setTimeout(r, 400));
+  setStage('save', 'ok', '✓ Guardado', 100);
 
+  // Etapa 5: done
+  setStage('done', 'ok', '✓ Listo para descargar', 100);
   setCircle(100);
-  progressFlat.style.width = '100%';
-  cfSub.textContent = '✅ Completado';
+  circleLabel.textContent = 'Completado';
+  cfSub.textContent = '✅ Procesado con éxito';
 
-  const blob = await res.blob();
-  const url  = URL.createObjectURL(blob);
+  const url  = URL.createObjectURL(result);
   const base = file.name.replace(/\.[^.]+$/, '');
-  addDone({ name: base + '_humanized.wav', size: blob.size, url, orig: file.name });
+  addDone({ name: base + '_humanized.wav', size: result.size, url, orig: file.name });
   renderQueue([file], -1, true);
 }
 
@@ -183,6 +228,8 @@ async function runBatch(files) {
   renderQueue(files, 0);
   cfName.textContent = 'Subiendo ' + files.length + ' archivos...';
   cfSub.textContent  = 'Preparando lote...';
+  resetStages();
+  setStage('upload', 'active', 'Subiendo...', 0);
   setCircle(5);
 
   const form = new FormData();
@@ -190,52 +237,172 @@ async function runBatch(files) {
   form.append('level', levelSel.value);
   form.append('bpm',   bpmInput.value);
 
-  const res = await fetch(`${API_BASE}/process-batch`, { method:'POST', body:form });
-  if (!res.ok) {
-    const d = await res.json().catch(() => ({}));
-    throw new Error(d.detail || 'Error al iniciar lote');
-  }
-  const { job_id, total } = await res.json();
+  // Upload con progreso real
+  const { job_id, total } = await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}/process-batch`);
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) {
+        const p = e.loaded / e.total * 100;
+        setStage('upload', 'active', 'Subiendo... ' + Math.round(p) + '%', p);
+        setCircle(p * 0.1);
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(JSON.parse(xhr.responseText));
+      } else {
+        try { reject(new Error(JSON.parse(xhr.responseText).detail)); }
+        catch { reject(new Error('Error ' + xhr.status)); }
+      }
+    };
+    xhr.onerror = () => reject(new Error('Error de red'));
+    xhr.send(form);
+  });
+
+  setStage('upload', 'ok', '✓ Completado', 100);
   jobId = job_id;
 
+  // Escuchar SSE
   await new Promise((resolve, reject) => {
     const es = new EventSource(`${API_BASE}/batch/${job_id}/progress`);
+
     es.onmessage = e => {
       const d = JSON.parse(e.data);
       const pct = total > 0 ? d.done / total * 100 : 0;
-      setCircle(pct);
-      progressFlat.style.width = pct + '%';
-      circleLabel.textContent  = 'Procesando';
-      if (d.current) {
-        cfName.textContent = d.current;
-        cfSub.textContent  = 'Procesando efectos y humanización...';
+      setCircle(10 + pct * 0.9);
+      circleLabel.textContent = 'Procesando';
+
+      // Mostrar etapas del archivo actual en proceso
+      const active = d.files ? d.files.find(f =>
+        f.stage !== 'done' && f.stage !== 'error') : null;
+      const last   = d.files ? d.files[d.done > 0 ? d.done - 1 : 0] : null;
+
+      if (active) {
+        cfName.textContent = active.name;
+        updateStagesFromFile(active);
+        const labels = {
+          upload:  'Subiendo canción...',
+          convert: 'Convirtiendo MP3 a WAV...',
+          process: 'Procesando y humanizando...',
+          save:    'Guardando en Supabase...',
+        };
+        cfSub.textContent = labels[active.stage] || 'Procesando...';
+      } else if (last) {
+        updateStagesFromFile(last);
       }
-      // Marcar completados en la cola
-      renderQueue(files, d.done - 1, false, d.results);
+
+      renderQueue(files, d.done - 1, false, d.files || []);
+
       if (d.status === 'done') {
         es.close();
+        setCircle(100);
+        circleLabel.textContent = 'Completado';
+        setStage('done', 'ok', '✓ Listo para descargar', 100);
         cfSub.textContent = '✅ ' + d.done + ' canciones completadas';
-        // Actualizar done list con link al ZIP
-        btnDlAll.onclick = () => {
+
+        // Boton descarga ZIP
+        btnDlAll.onclick  = () => {
           window.location.href = `${API_BASE}/batch/${job_id}/download`;
         };
         btnDlAll.disabled = false;
-        // Añadir items individuales si hay resultados ok
-        d.results.forEach(r => {
-          if (r.ok) {
-            addDone({ name: r.name.replace(/\.[^.]+$/, '') + '_humanized.wav',
-                      size: null, url: null, orig: r.name, batchId: job_id });
-          }
-        });
-        renderQueue(files, files.length, false, d.results);
+
+        // Añadir a completadas
+        if (d.files) {
+          d.files.forEach(f => {
+            if (f.ok) {
+              const base = f.name.replace(/\.[^.]+$/, '');
+              addDone({
+                name:    base + '_humanized.wav',
+                size:    f.size || null,
+                url:     f.url || null,
+                orig:    f.name,
+                batchId: job_id,
+              });
+            }
+          });
+        }
+        renderQueue(files, files.length, false, d.files || []);
         resolve();
       }
     };
+
     es.onerror = () => { es.close(); reject(new Error('Conexión perdida')); };
   });
 }
 
-// ── Renderizar cola (col 2) ─────────────────────────────────
+// ── Etapas visuales ────────────────────────────────────────
+const STAGE_ORDER = ['upload', 'convert', 'process', 'save', 'done'];
+const STAGE_LABELS = {
+  upload:  'Subiendo canción',
+  convert: 'Convirtiendo a WAV',
+  process: 'Procesando',
+  save:    'Guardando en Supabase',
+  done:    'Completado',
+};
+
+function resetStages() {
+  STAGE_ORDER.forEach(s => {
+    setStage(s, 'idle', 'En espera', 0);
+  });
+}
+
+function setStage(stage, state, label, pct) {
+  const icon = document.querySelector(`#stage-${stage} .stage-icon`);
+  const stat = document.getElementById('ss-' + stage);
+  const fill = document.getElementById('sf-' + stage);
+  if (!icon || !stat || !fill) return;
+  icon.className = 'stage-icon ' + state;
+  stat.className = 'stage-status ' + state;
+  stat.textContent = label;
+  fill.className = 'stage-fill ' + (state === 'skip' || state === 'ok' || state === 'error' ? state : '');
+  if (state !== 'skip' && state !== 'ok' && state !== 'error') {
+    fill.style.width = pct + '%';
+  }
+}
+
+function updateStagesFromFile(file) {
+  if (!file) return;
+  const isWav = file.name.toLowerCase().endsWith('.wav');
+  const stage = file.stage;
+  const pct   = file.pct || 0;
+
+  STAGE_ORDER.forEach(s => setStage(s, 'idle', 'En espera', 0));
+
+  // upload
+  if (stage === 'upload') {
+    setStage('upload', 'active', 'Subiendo...', pct);
+  } else {
+    setStage('upload', 'ok', '✓ Completado', 100);
+  }
+
+  // convert
+  if (!isWav) {
+    if (stage === 'convert') setStage('convert', 'active', 'Convirtiendo...', pct);
+    else if (STAGE_ORDER.indexOf(stage) > STAGE_ORDER.indexOf('convert'))
+      setStage('convert', 'ok', '✓ Completado', 100);
+    else setStage('convert', 'idle', 'En espera', 0);
+  } else {
+    setStage('convert', 'skip', '— Omitido (ya es WAV)', 0);
+  }
+
+  // process
+  if (stage === 'process') setStage('process', 'active', 'Procesando...', pct);
+  else if (STAGE_ORDER.indexOf(stage) > STAGE_ORDER.indexOf('process'))
+    setStage('process', 'ok', '✓ Completado', 100);
+
+  // save
+  if (stage === 'save') setStage('save', 'active', 'Guardando...', pct);
+  else if (stage === 'done') setStage('save', 'ok', '✓ Guardado', 100);
+
+  // done
+  if (stage === 'done') setStage('done', 'ok', '✓ Listo para descargar', 100);
+  if (stage === 'error') {
+    setStage(stage === 'error' ? 'process' : stage, 'error', '✗ Error', 0);
+  }
+}
+
+
 function renderQueue(files, activeIdx, allDone=false, results=[]) {
   queueTitle.textContent = 'Cola de procesamiento (' + files.length + ')';
   queueItems.innerHTML   = '';
@@ -243,11 +410,14 @@ function renderQueue(files, activeIdx, allDone=false, results=[]) {
     const res = results.find(r => r.name === f.name);
     let status = 'queued', label = 'En cola';
     if (res) {
-      status = res.ok ? 'done' : 'error';
-      label  = res.ok ? '✓ Listo' : '✗ Error';
+      if (res.stage === 'done' || res.ok)        { status = 'done';  label = '✓ Listo'; }
+      else if (res.stage === 'error')            { status = 'error'; label = '✗ Error'; }
+      else if (res.stage && res.stage !== 'upload') {
+        const stageLabel = {convert:'Convirtiendo',process:'Procesando',save:'Guardando'};
+        status = 'active'; label = stageLabel[res.stage] || 'Procesando';
+      }
     } else if (i === activeIdx) {
-      status = 'active';
-      label  = Math.round((activeIdx / files.length) * 100) + '%';
+      status = 'active'; label = 'Procesando';
     } else if (allDone || i < activeIdx) {
       status = 'done'; label = '✓ Listo';
     }

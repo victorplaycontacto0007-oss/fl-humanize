@@ -152,16 +152,56 @@
       </div>
     </div>
 
+    <!-- 5 etapas de progreso -->
+    <div class="stages" id="stages">
+      <div class="stage" id="stage-upload">
+        <div class="stage-icon idle"><svg viewBox="0 0 16 16"><path d="M8 10V3M5 6l3-3 3 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 11v1a2 2 0 002 2h8a2 2 0 002-2v-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+        <div class="stage-info">
+          <span class="stage-name">Subiendo canción</span>
+          <span class="stage-status" id="ss-upload">En espera</span>
+        </div>
+        <div class="stage-bar"><div class="stage-fill" id="sf-upload"></div></div>
+      </div>
+      <div class="stage" id="stage-convert">
+        <div class="stage-icon idle"><svg viewBox="0 0 16 16"><path d="M2 8h7M2 8l3-3M2 8l3 3M14 8H7M14 8l-3-3M14 8l-3 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="stage-info">
+          <span class="stage-name">Convirtiendo MP3 a WAV</span>
+          <span class="stage-status" id="ss-convert">En espera</span>
+        </div>
+        <div class="stage-bar"><div class="stage-fill" id="sf-convert"></div></div>
+      </div>
+      <div class="stage" id="stage-process">
+        <div class="stage-icon idle"><svg viewBox="0 0 16 16"><path d="M2 5h12M2 8h9M2 11h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="13" cy="10" r="2.5" stroke="currentColor" stroke-width="1.8"/></svg></div>
+        <div class="stage-info">
+          <span class="stage-name">Procesando y humanizando</span>
+          <span class="stage-status" id="ss-process">En espera</span>
+        </div>
+        <div class="stage-bar"><div class="stage-fill" id="sf-process"></div></div>
+      </div>
+      <div class="stage" id="stage-save">
+        <div class="stage-icon idle"><svg viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="10" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M5 4V2.5A1.5 1.5 0 016.5 1h3A1.5 1.5 0 0111 2.5V4" stroke="currentColor" stroke-width="1.8"/><path d="M8 8v4M6 10l2 2 2-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="stage-info">
+          <span class="stage-name">Guardando en Supabase</span>
+          <span class="stage-status" id="ss-save">En espera</span>
+        </div>
+        <div class="stage-bar"><div class="stage-fill" id="sf-save"></div></div>
+      </div>
+      <div class="stage" id="stage-done">
+        <div class="stage-icon idle"><svg viewBox="0 0 16 16"><path d="M3 8l3.5 3.5 6.5-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="stage-info">
+          <span class="stage-name">Completado y listo</span>
+          <span class="stage-status" id="ss-done">En espera</span>
+        </div>
+        <div class="stage-bar"><div class="stage-fill" id="sf-done"></div></div>
+      </div>
+    </div>
+
     <div class="current-file" id="currentFile">
       <svg viewBox="0 0 20 20"><path d="M4 3h8l4 4v10H4z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 3v4h4" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
       <div>
         <div class="cf-name" id="cfName">—</div>
         <div class="cf-sub" id="cfSub">Esperando archivos...</div>
       </div>
-    </div>
-
-    <div class="progress-bar-flat">
-      <div class="progress-bar-fill" id="progressFlat"></div>
     </div>
 
     <div class="time-row">
