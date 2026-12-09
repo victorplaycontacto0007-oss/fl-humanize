@@ -5,6 +5,7 @@ procesamiento con preset BandLab, almacenamiento en Supabase
 y progreso en tiempo real via SSE con 5 etapas.
 """
 import os
+import re
 import uuid
 import shutil
 import subprocess
@@ -105,37 +106,34 @@ STAGE_LABELS = {
 # ---------------------------------------------------------------------------
 LEVELS = {
     'Suave': dict(
-        pitch_st=1.0, speed=1.0, gate_thresh=-28,
-        comp_thresh=-22, comp_ratio=2.0, comp_attack=10, comp_release=300,
+        pitch_st=2.0, speed=1.0, time_stretch=0.97, sr_mid=48000, sat_drive=1.8,
+        gate_thresh=-28, comp_thresh=-22, comp_ratio=2.0, comp_attack=10, comp_release=300,
         desser_freq=13932, desser_thresh=-28,
         eq3_low=1.5, eq3_mid=0.3, eq3_high=0.2,
         delay1_time=100, delay1_fb=0.20, delay1_hp=200, delay1_lp=4000, delay1_wet=0.08,
         geq_bands=dict(b100=1,b200=0,b400=0,b800=0,b1600=-1,b3200=0,b6400=0),
         reverb_mix=0.12, reverb_size=0.40,
         delay2_beat=0.5, delay2_spread=0.85, delay2_wet=0.08, delay2_vol=1.2,
-        target_lufs=-14.0,
     ),
     'Moderado': dict(
-        pitch_st=2.0, speed=1.0, gate_thresh=-24,
-        comp_thresh=-20, comp_ratio=2.5, comp_attack=8, comp_release=220,
+        pitch_st=3.0, speed=1.0, time_stretch=0.97, sr_mid=48000, sat_drive=3.0,
+        gate_thresh=-24, comp_thresh=-20, comp_ratio=2.5, comp_attack=8, comp_release=220,
         desser_freq=13932, desser_thresh=-26,
         eq3_low=2.0, eq3_mid=0.5, eq3_high=0.3,
         delay1_time=130, delay1_fb=0.25, delay1_hp=200, delay1_lp=4000, delay1_wet=0.10,
         geq_bands=dict(b100=1,b200=1,b400=0,b800=0,b1600=-1,b3200=0,b6400=0),
         reverb_mix=0.18, reverb_size=0.50,
         delay2_beat=0.5, delay2_spread=0.85, delay2_wet=0.12, delay2_vol=1.5,
-        target_lufs=-12.0,
     ),
     'Avanzado': dict(
-        pitch_st=3.0, speed=1.0, gate_thresh=-20,
-        comp_thresh=-18, comp_ratio=3.5, comp_attack=5, comp_release=180,
+        pitch_st=4.0, speed=1.0, time_stretch=0.95, sr_mid=48000, sat_drive=5.0,
+        gate_thresh=-20, comp_thresh=-18, comp_ratio=3.5, comp_attack=5, comp_release=180,
         desser_freq=13932, desser_thresh=-22,
         eq3_low=2.5, eq3_mid=0.8, eq3_high=0.5,
         delay1_time=160, delay1_fb=0.30, delay1_hp=200, delay1_lp=4000, delay1_wet=0.12,
         geq_bands=dict(b100=1,b200=1,b400=1,b800=0,b1600=-2,b3200=0,b6400=0),
         reverb_mix=0.22, reverb_size=0.55,
         delay2_beat=0.5, delay2_spread=0.85, delay2_wet=0.15, delay2_vol=1.8,
-        target_lufs=-10.0,
     ),
 }
 
@@ -152,35 +150,142 @@ def convert_to_wav(src: str, dst: str):
         raise RuntimeError('Conversion fallida: ' + r.stderr.strip()[-300:])
 
 
-def build_chain(lvl: dict, bpm: float) -> list:
-    p = lvl
+# ---------------------------------------------------------------------------
+# Masterizacion en dos pasadas
+# ---------------------------------------------------------------------------
+TARGET_LUFS = -9.6
+TARGET_TP   = -2.0
+TARGET_LRA  = 11.0
+
+
+def _loudnorm_pass1(src: str) -> dict:
+    cmd = [FFMPEG, '-hide_banner', '-i', src,
+           '-af', 'loudnorm=I={I}:TP={TP}:LRA={LRA}:print_format=json'.format(
+               I=TARGET_LUFS, TP=TARGET_TP, LRA=TARGET_LRA),
+           '-f', 'null', '-']
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    m = re.search(r'\{[^{}]+\}', r.stderr, re.DOTALL)
+    if not m:
+        raise RuntimeError('loudnorm pass1 sin JSON')
+    return json.loads(m.group())
+
+
+def _loudnorm_pass2_filter(stats: dict) -> str:
+    return (
+        'loudnorm=I={I}:TP={TP}:LRA={LRA}'
+        ':measured_I={mi}:measured_TP={mtp}'
+        ':measured_LRA={mlra}:measured_thresh={mt}'
+        ':offset={off}:linear=true:print_format=none'
+    ).format(
+        I=TARGET_LUFS, TP=TARGET_TP, LRA=TARGET_LRA,
+        mi=stats['input_i'], mtp=stats['input_tp'],
+        mlra=stats['input_lra'], mt=stats['input_thresh'],
+        off=stats.get('target_offset', '0.0'),
+    )
+
+
+def _adaptive_eq(src: str) -> str:
+    bands = [
+        ('sub',      'lowpass=f=80'),
+        ('bass',     'highpass=f=80,lowpass=f=250'),
+        ('low_mid',  'highpass=f=250,lowpass=f=1000'),
+        ('mid',      'highpass=f=1000,lowpass=f=4000'),
+        ('presence', 'highpass=f=4000,lowpass=f=8000'),
+        ('air',      'highpass=f=8000'),
+    ]
+    targets = {'sub':-28,'bass':-22,'low_mid':-24,'mid':-26,'presence':-32,'air':-38}
+    rms = {}
+    for name, filt in bands:
+        r = subprocess.run(
+            [FFMPEG, '-hide_banner', '-i', src,
+             '-af', filt + ',astats', '-f', 'null', '-'],
+            capture_output=True, text=True)
+        for line in r.stderr.splitlines():
+            if 'RMS level dB' in line:
+                try: rms[name] = float(line.split(':', 1)[1].strip())
+                except ValueError: rms[name] = targets[name]
+                break
+        if name not in rms:
+            rms[name] = targets[name]
+    eq_parts = []
+    band_map = [
+        ('sub',100,'o',1),('bass',200,'o',1),('low_mid',500,'o',2),
+        ('mid',2000,'o',2),('presence',6000,'o',2),('air',12000,'s',1),
+    ]
+    for name, freq, wtype, width in band_map:
+        diff = targets[name] - rms.get(name, targets[name])
+        gain = max(-3.0, min(3.0, diff * 0.5))
+        if abs(gain) > 0.3:
+            if wtype == 's':
+                eq_parts.append('highshelf=f={f}:width_type=s:width=1:g={g:.2f}'.format(
+                    f=freq, g=gain))
+            else:
+                eq_parts.append('equalizer=f={f}:width_type=o:width={w}:g={g:.2f}'.format(
+                    f=freq, w=width, g=gain))
+    return ','.join(eq_parts) if eq_parts else 'anull'
+
+
+def _dynamic_compressor(src: str) -> str:
+    r = subprocess.run(
+        [FFMPEG, '-hide_banner', '-i', src, '-af', 'astats', '-f', 'null', '-'],
+        capture_output=True, text=True)
+    peak = rms_v = None
+    for line in r.stderr.splitlines():
+        if 'Peak level dB' in line and peak is None:
+            try: peak = float(line.split(':', 1)[1])
+            except ValueError: pass
+        elif 'RMS level dB' in line and rms_v is None:
+            try: rms_v = float(line.split(':', 1)[1])
+            except ValueError: pass
+    crest     = max(4.0, min(20.0, (peak - rms_v) if (peak and rms_v) else 10.0))
+    ratio     = 1.5 + (crest - 4) / 16 * 2.0
+    threshold = -18 - (crest - 4) / 16 * 8
+    attack    = 20  - (crest - 4) / 16 * 10
+    release   = 200 + (crest - 4) / 16 * 150
+    makeup    = max(1.0, (abs(threshold) - 18) * (ratio - 1) / ratio * 0.5)
+    return ('acompressor=threshold={th:.1f}dB:ratio={r:.2f}'
+            ':attack={a:.1f}:release={rel:.1f}:makeup={m:.2f}:knee=6').format(
+        th=threshold, r=ratio, a=attack, rel=release, m=makeup)
+
+
+def process_file(src: str, dst: str, level: str, bpm: float):
+    """Procesa un archivo con la cadena completa + masterizacion en dos pasadas."""
+    lvl = LEVELS.get(level, LEVELS['Moderado'])
+    p   = lvl
+
+    # Parametros de cadena
     pitch_sc   = 2 ** (p['pitch_st'] / 12)
-    chain      = ['rubberband=tempo=1.0:pitch={:.6f}'.format(pitch_sc)]
-    if p['speed'] != 1.0:
-        chain.append('atempo={:.4f}'.format(p['speed']))
-    chain += [
-        'agate=threshold={:.1f}dB:attack=5:release=200:ratio=10'.format(p['gate_thresh']),
-        ('acompressor=threshold={th}dB:ratio={r}:attack={a}'
-         ':release={rel}:makeup=1:knee=4').format(
-            th=p['comp_thresh'], r=p['comp_ratio'],
-            a=p['comp_attack'],  rel=p['comp_release']),
-        'equalizer=f={f}:width_type=q:width=3.0:g={g:.1f}'.format(
-            f=p['desser_freq'], g=max(-6, p['desser_thresh']/5)),
-        ','.join([
-            'lowshelf=f=250:width_type=s:width=1:g={:.1f}'.format(p['eq3_low']),
-            'equalizer=f=1000:width_type=o:width=2:g={:.1f}'.format(p['eq3_mid']),
-            'highshelf=f=4000:width_type=s:width=1:g={:.1f}'.format(p['eq3_high']),
-        ]),
-    ]
-    d1t = p['delay1_time']
-    d1w = p['delay1_wet']
-    chain += [
-        ('aecho=in_gain=1.0:out_gain=1.0:delays={}|{}:decays={:.3f}|{:.3f}').format(
-            d1t, int(d1t*1.15), d1w, d1w*0.7),
-        'highpass=f={},lowpass=f={}'.format(p['delay1_hp'], p['delay1_lp']),
-    ]
-    gb = p['geq_bands']
-    chain.append(','.join([
+    ts         = p.get('time_stretch', 1.0)
+    sr_mid     = p.get('sr_mid', 48000)
+    sat_drive  = p.get('sat_drive', 2.0)
+
+    pitch_filt = 'rubberband=tempo=1.0:pitch={:.6f}'.format(pitch_sc)
+    ts_filt    = 'rubberband=tempo={:.5f}:pitch=1.0'.format(ts) if ts != 1.0 else None
+    sr_up      = 'aresample={}'.format(sr_mid)
+    sr_dn      = 'aresample=44100'
+    sat_filt   = 'acrusher=level_in={d:.1f}:level_out={o:.3f}:bits=20:mode=log:aa=1'.format(
+        d=sat_drive, o=0.5 / max(sat_drive, 1.0))
+    speed      = p.get('speed', 1.0)
+    speed_filt = 'atempo={:.4f}'.format(speed) if speed != 1.0 else None
+
+    gate  = 'agate=threshold={:.1f}dB:attack=5:release=200:ratio=10'.format(p['gate_thresh'])
+    comp  = ('acompressor=threshold={th}dB:ratio={r}:attack={a}'
+             ':release={rel}:makeup=1:knee=4').format(
+        th=p['comp_thresh'], r=p['comp_ratio'],
+        a=p['comp_attack'],  rel=p['comp_release'])
+    desser = 'equalizer=f={f}:width_type=q:width=3.0:g={g:.1f}'.format(
+        f=p['desser_freq'], g=max(-6, p['desser_thresh'] / 5))
+    eq3 = ','.join([
+        'lowshelf=f=250:width_type=s:width=1:g={:.1f}'.format(p['eq3_low']),
+        'equalizer=f=1000:width_type=o:width=2:g={:.1f}'.format(p['eq3_mid']),
+        'highshelf=f=4000:width_type=s:width=1:g={:.1f}'.format(p['eq3_high']),
+    ])
+    d1t, d1w = p['delay1_time'], p['delay1_wet']
+    delay1 = 'aecho=in_gain=1.0:out_gain=1.0:delays={}|{}:decays={:.3f}|{:.3f}'.format(
+        d1t, int(d1t*1.15), d1w, d1w*0.7)
+    df1 = 'highpass=f={},lowpass=f={}'.format(p['delay1_hp'], p['delay1_lp'])
+    gb  = p['geq_bands']
+    geq = ','.join([
         'equalizer=f=100:width_type=o:width=1:g={:.1f}'.format(gb['b100']),
         'equalizer=f=200:width_type=o:width=1:g={:.1f}'.format(gb['b200']),
         'equalizer=f=400:width_type=o:width=1:g={:.1f}'.format(gb['b400']),
@@ -188,36 +293,55 @@ def build_chain(lvl: dict, bpm: float) -> list:
         'equalizer=f=1600:width_type=o:width=1:g={:.1f}'.format(gb['b1600']),
         'equalizer=f=3200:width_type=o:width=1:g={:.1f}'.format(gb['b3200']),
         'equalizer=f=6400:width_type=o:width=1:g={:.1f}'.format(gb['b6400']),
-    ]))
-    rm  = p['reverb_mix']
-    rd1 = int(20 + p['reverb_size']*60)
-    chain.append(('aecho=in_gain={dry:.3f}:out_gain=1.0'
-                  ':delays={d1}|{d2}|{d3}:decays={w1:.3f}|{w2:.3f}|{w3:.3f}').format(
+    ])
+    rm, rd1 = p['reverb_mix'], int(20 + p['reverb_size']*60)
+    reverb = ('aecho=in_gain={dry:.3f}:out_gain=1.0'
+              ':delays={d1}|{d2}|{d3}:decays={w1:.3f}|{w2:.3f}|{w3:.3f}').format(
         dry=1.0-rm*0.3, d1=rd1, d2=int(rd1*1.5), d3=int(rd1*2.3),
-        w1=rm, w2=rm*0.5, w3=rm*0.25))
-    bm = int(60000/bpm/2)
-    d2 = p['delay2_wet']
-    chain.append(('aecho=in_gain=1.0:out_gain={vol:.3f}'
-                  ':delays={dL}|{dR}:decays={w:.3f}|{w2:.3f}').format(
+        w1=rm, w2=rm*0.5, w3=rm*0.25)
+    bm, d2w = int(60000/bpm/2), p['delay2_wet']
+    delay2 = 'aecho=in_gain=1.0:out_gain={vol:.3f}:delays={dL}|{dR}:decays={w:.3f}|{w2:.3f}'.format(
         vol=p['delay2_vol']/2, dL=bm, dR=int(bm*1.07),
-        w=d2, w2=d2*p['delay2_spread']))
-    chain += [
-        'loudnorm=I={:.1f}:TP=-0.3:LRA=11:print_format=none'.format(p['target_lufs']),
-        'alimiter=limit=0.98:attack=5:release=50:level=0',
-        'aresample=44100',
-        'aresample=resampler=swr:precision=28:dither_method=triangular',
-    ]
-    return chain
+        w=d2w, w2=d2w*p['delay2_spread'])
 
+    limiter = 'alimiter=limit=0.98:attack=3:release=30:level=0'
+    dither  = 'aresample=resampler=swr:precision=28:dither_method=triangular'
 
-def process_file(src: str, dst: str, level: str, bpm: float):
-    lvl   = LEVELS.get(level, LEVELS['Moderado'])
-    chain = build_chain(lvl, bpm)
-    cmd   = [FFMPEG, '-hide_banner', '-loglevel', 'error', '-y',
-             '-i', src, '-af', ','.join(chain), '-c:a', 'pcm_s24le', dst]
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError(r.stderr.strip()[-400:])
+    # EQ adaptativa y compresion dinamica basadas en el audio original
+    adaptive_eq = _adaptive_eq(src)
+    dyn_comp    = _dynamic_compressor(src)
+
+    # Cadena pre-master (sin loudnorm)
+    chain = [sr_up, pitch_filt]
+    if ts_filt:    chain.append(ts_filt)
+    if speed_filt: chain.append(speed_filt)
+    chain += [sat_filt, sr_dn, gate, comp, desser, eq3,
+              delay1, df1, geq, reverb, delay2,
+              adaptive_eq, dyn_comp, limiter]
+
+    # Pasada 1: procesar a tmp para medir loudness
+    tmp = dst + '.premix.wav'
+    r1  = subprocess.run(
+        [FFMPEG, '-hide_banner', '-loglevel', 'error', '-y',
+         '-i', src, '-af', ','.join(chain), '-c:a', 'pcm_s16le', '-ar', '44100', tmp],
+        capture_output=True, text=True)
+    if r1.returncode != 0 or not os.path.exists(tmp):
+        raise RuntimeError('pre-master: ' + r1.stderr.strip()[-300:])
+
+    # Medir loudness
+    ln_stats  = _loudnorm_pass1(tmp)
+    ln_filter = _loudnorm_pass2_filter(ln_stats)
+    try: os.remove(tmp)
+    except OSError: pass
+
+    # Pasada 2: cadena completa con loudnorm preciso
+    chain_final = chain + [ln_filter, limiter, 'aresample=44100', dither]
+    r2 = subprocess.run(
+        [FFMPEG, '-hide_banner', '-loglevel', 'error', '-y',
+         '-i', src, '-af', ','.join(chain_final), '-c:a', 'pcm_s24le', '-ar', '44100', dst],
+        capture_output=True, text=True)
+    if r2.returncode != 0:
+        raise RuntimeError(r2.stderr.strip()[-400:])
 
 # ---------------------------------------------------------------------------
 # Helpers de jobs
