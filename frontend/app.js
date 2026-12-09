@@ -20,7 +20,6 @@ async function initAuth() {
       return;
     }
     _authToken = session.access_token;
-    // Refrescar token automaticamente
     _supabase.auth.onAuthStateChange((_event, s) => {
       _authToken = s ? s.access_token : null;
       if (!s) window.location.replace('/login.html');
