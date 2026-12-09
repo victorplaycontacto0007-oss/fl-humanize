@@ -387,51 +387,62 @@ async def process_batch(
     level: str              = Form(default='Moderado'),
     bpm:   float            = Form(default=120.0),
 ):
-    if not files:
-        raise HTTPException(400, 'Sin archivos')
-    if level not in LEVELS:
-        raise HTTPException(400, 'Nivel invalido')
-    if not 40 <= bpm <= 300:
-        raise HTTPException(400, 'BPM entre 40 y 300')
+    try:
+        if not files:
+            raise HTTPException(400, 'Sin archivos')
+        if level not in LEVELS:
+            raise HTTPException(400, 'Nivel invalido')
+        if not 40 <= bpm <= 300:
+            raise HTTPException(400, 'BPM entre 40 y 300')
 
-    total_size = sum(f.size or 0 for f in files)
-    if total_size > 500*1024*1024:
-        raise HTTPException(413, 'Lote supera 500 MB')
+        total_size = sum(f.size or 0 for f in files)
+        if total_size > 500*1024*1024:
+            raise HTTPException(413, 'Lote supera 500 MB')
 
-    job_id  = str(uuid.uuid4())
-    tmp_dir = tempfile.mkdtemp()
-    out_dir = os.path.join(tmp_dir, 'out')
-    os.makedirs(out_dir)
+        job_id  = str(uuid.uuid4())
+        tmp_dir = tempfile.mkdtemp()
+        out_dir = os.path.join(tmp_dir, 'out')
+        os.makedirs(out_dir)
 
-    file_states = []
-    saved_files = []
-    for f in files:
-        ext = Path(f.filename).suffix.lower()
-        if ext not in ('.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg'):
-            continue
-        content = await f.read()
-        raw = os.path.join(tmp_dir, 'in_' + f.filename)
-        with open(raw, 'wb') as fh: fh.write(content)
-        fs = new_file_state(f.filename)
-        file_states.append(fs)
-        saved_files.append((fs, raw))
+        file_states = []
+        saved_files = []
+        for f in files:
+            ext = Path(f.filename).suffix.lower()
+            if ext not in ('.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg'):
+                continue
+            content = await f.read()
+            if not content:
+                continue
+            raw = os.path.join(tmp_dir, 'in_' + f.filename)
+            with open(raw, 'wb') as fh:
+                fh.write(content)
+            fs = new_file_state(f.filename)
+            file_states.append(fs)
+            saved_files.append((fs, raw))
 
-    if not file_states:
-        raise HTTPException(400, 'Ningún archivo valido')
+        if not file_states:
+            raise HTTPException(400, 'Ningun archivo valido en el lote')
 
-    JOBS[job_id] = {
-        'total':    len(file_states),
-        'done':     0,
-        'status':   'processing',
-        'files':    file_states,
-        'zip_path': None,
-        'tmp_dir':  tmp_dir,
-    }
+        JOBS[job_id] = {
+            'total':    len(file_states),
+            'done':     0,
+            'status':   'processing',
+            'files':    file_states,
+            'zip_path': None,
+            'tmp_dir':  tmp_dir,
+        }
 
-    asyncio.create_task(
-        _batch_worker(job_id, saved_files, out_dir, level, bpm, tmp_dir))
+        asyncio.create_task(
+            _batch_worker(job_id, saved_files, out_dir, level, bpm, tmp_dir))
 
-    return {'job_id': job_id, 'total': len(file_states)}
+        return {'job_id': job_id, 'total': len(file_states)}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        tb = traceback.format_exc()
+        raise HTTPException(500, f'Error interno: {str(e)} | {tb[-300:]}')
 
 
 async def _batch_worker(job_id, saved_files, out_dir, level, bpm, tmp_dir):
