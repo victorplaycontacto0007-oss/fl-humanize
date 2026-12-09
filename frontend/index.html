@@ -10,8 +10,8 @@
   <div class="container">
 
     <header>
-      <h1>🎵 FL Humanize</h1>
-      <p class="subtitle">Procesa tu canción con el preset profesional BandLab</p>
+      <h1>🎵 FL <span>Humanize</span></h1>
+      <p class="subtitle">Procesa una canción o un lote completo con el preset profesional BandLab</p>
     </header>
 
     <main>
@@ -19,17 +19,18 @@
       <!-- Zona de subida -->
       <div class="drop-zone" id="dropZone">
         <div class="drop-icon">📂</div>
-        <p class="drop-text">Arrastra tu <strong>.wav</strong> aquí</p>
-        <p class="drop-sub">o haz clic para seleccionar</p>
-        <input type="file" id="fileInput" accept=".wav" hidden />
+        <p class="drop-text">Arrastra tus archivos <strong>.wav</strong> aquí</p>
+        <p class="drop-sub">Puedes seleccionar varios a la vez — se procesan uno por uno</p>
+        <input type="file" id="fileInput" accept=".wav" multiple hidden />
       </div>
 
-      <!-- Info del archivo seleccionado -->
-      <div class="file-info" id="fileInfo" style="display:none">
-        <span class="file-icon">🎼</span>
-        <span class="file-name" id="fileName"></span>
-        <span class="file-size" id="fileSize"></span>
-        <button class="btn-remove" id="btnRemove" title="Quitar archivo">✕</button>
+      <!-- Lista de archivos seleccionados -->
+      <div id="fileList" style="display:none">
+        <div class="file-list-header">
+          <span id="fileCount"></span>
+          <button class="btn-remove-all" id="btnRemoveAll">✕ Quitar todos</button>
+        </div>
+        <div class="file-items" id="fileItems"></div>
       </div>
 
       <!-- Ajustes -->
@@ -37,42 +38,48 @@
         <div class="setting-group">
           <label for="level">Nivel de procesamiento</label>
           <select id="level">
-            <option value="Suave">Suave — cambios minimos</option>
+            <option value="Suave">Suave — cambios mínimos</option>
             <option value="Moderado" selected>Moderado — recomendado</option>
-            <option value="Avanzado">Avanzado — maximo impacto</option>
+            <option value="Avanzado">Avanzado — máximo impacto</option>
           </select>
         </div>
         <div class="setting-group">
-          <label for="bpm">BPM de la canción</label>
+          <label for="bpm">BPM de las canciones</label>
           <input type="number" id="bpm" value="120" min="40" max="300" />
         </div>
       </div>
 
       <!-- Boton procesar -->
       <button class="btn-process" id="btnProcess" disabled>
-        ⚡ Procesar canción
+        ⚡ Procesar canciones
       </button>
 
-      <!-- Progreso -->
-      <div class="progress-wrap" id="progressWrap" style="display:none">
+      <!-- Progreso del lote -->
+      <div class="batch-progress" id="batchProgress" style="display:none">
+        <div class="batch-header">
+          <span class="batch-title">Procesando lote...</span>
+          <span class="batch-counter" id="batchCounter">0 / 0</span>
+        </div>
         <div class="progress-bar">
           <div class="progress-fill" id="progressFill"></div>
         </div>
-        <p class="progress-text" id="progressText">Subiendo archivo...</p>
+        <div class="batch-current" id="batchCurrent">Preparando...</div>
+        <!-- Lista de resultados en tiempo real -->
+        <div class="batch-results" id="batchResults"></div>
       </div>
 
-      <!-- Resultado -->
+      <!-- Resultado final -->
       <div class="result" id="result" style="display:none">
         <div class="result-icon">✅</div>
-        <p class="result-title">¡Listo! Tu canción fue procesada.</p>
+        <p class="result-title" id="resultTitle"></p>
         <a class="btn-download" id="btnDownload" download>
-          ⬇️ Descargar WAV procesado
+          ⬇️ Descargar ZIP con todas las canciones
         </a>
-        <button class="btn-new" id="btnNew">Procesar otra canción</button>
+        <button class="btn-new" id="btnNew">Procesar otro lote</button>
       </div>
 
       <!-- Error -->
-      <div class="error" id="error" style="display:none">
+      <div class="error" id="errorBox" style="display:none">
         <div class="error-icon">❌</div>
         <p class="error-msg" id="errorMsg"></p>
         <button class="btn-new" id="btnRetry">Intentar de nuevo</button>
