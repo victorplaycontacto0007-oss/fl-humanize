@@ -3,6 +3,53 @@
 const API_BASE = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
   ? 'http://localhost:8000' : '';
 
+// ── Supabase + proteccion de ruta ───────────────────────────
+let _supabase = null;
+let _authToken = null;
+
+async function initAuth() {
+  try {
+    const res = await fetch(`${API_BASE}/config`);
+    if (!res.ok) return;
+    const cfg = await res.json();
+    if (!cfg.supabase_url || !cfg.supabase_key) return;
+    _supabase = window.supabase.createClient(cfg.supabase_url, cfg.supabase_key);
+    const { data: { session } } = await _supabase.auth.getSession();
+    if (!session) {
+      window.location.replace('/login.html');
+      return;
+    }
+    _authToken = session.access_token;
+    // Refrescar token automaticamente
+    _supabase.auth.onAuthStateChange((_event, s) => {
+      _authToken = s ? s.access_token : null;
+      if (!s) window.location.replace('/login.html');
+    });
+  } catch (_) {
+    // Sin Supabase configurado — continuar sin auth
+  }
+}
+
+function authHeaders() {
+  if (!_authToken) return {};
+  return { 'Authorization': 'Bearer ' + _authToken };
+}
+
+// Boton logout en navbar si existe
+document.addEventListener('DOMContentLoaded', () => {
+  const userPill = document.querySelector('.user-pill');
+  if (userPill && _supabase) {
+    userPill.style.cursor = 'pointer';
+    userPill.title = 'Cerrar sesión';
+    userPill.addEventListener('click', async () => {
+      await _supabase.auth.signOut();
+      window.location.replace('/login.html');
+    });
+  }
+});
+
+initAuth();
+
 // ── Estado ─────────────────────────────────────────────────
 let pendingFiles  = [];   // archivos por procesar
 let doneFiles     = [];   // archivos procesados (blob URLs)
@@ -159,6 +206,7 @@ async function runSingle(file) {
   const result = await new Promise((resolve, reject) => {
     xhr.open('POST', `${API_BASE}/process`);
     xhr.responseType = 'blob';
+    Object.entries(authHeaders()).forEach(([k,v]) => xhr.setRequestHeader(k, v));
     xhr.upload.onprogress = e => {
       if (e.lengthComputable) {
         const p = e.loaded / e.total * 100;
@@ -241,6 +289,7 @@ async function runBatch(files) {
   const { job_id, total } = await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API_BASE}/process-batch`);
+    Object.entries(authHeaders()).forEach(([k,v]) => xhr.setRequestHeader(k, v));
     xhr.upload.onprogress = e => {
       if (e.lengthComputable) {
         const p = e.loaded / e.total * 100;
@@ -431,12 +480,103 @@ function renderQueue(files, activeIdx, allDone=false, results=[]) {
   });
 }
 
+// ── Historial (localStorage) ────────────────────────────────
+function saveToHistory(file) {
+  const history = JSON.parse(localStorage.getItem('flh_history') || '[]');
+  history.unshift({
+    name:    file.name,
+    orig:    file.orig,
+    size:    file.size,
+    url:     file.url,
+    batchId: file.batchId,
+    date:    new Date().toISOString(),
+  });
+  // Guardar solo los últimos 50
+  localStorage.setItem('flh_history', JSON.stringify(history.slice(0, 50)));
+}
+
+function renderHistory() {
+  const historyEmpty = document.getElementById('historyEmpty');
+  const historyList  = document.getElementById('historyList');
+  if (!historyEmpty || !historyList) return;
+
+  const history = JSON.parse(localStorage.getItem('flh_history') || '[]');
+  if (history.length === 0) {
+    historyEmpty.style.display = '';
+    historyList.innerHTML = '';
+    return;
+  }
+  historyEmpty.style.display = 'none';
+  historyList.innerHTML = '';
+
+  history.forEach((item, i) => {
+    const date = new Date(item.date);
+    const dateStr = date.toLocaleDateString('es-ES', {
+      day: '2-digit', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit'
+    });
+    const size = item.size ? (item.size / 1024 / 1024).toFixed(1) + ' MB' : '—';
+    const div = document.createElement('div');
+    div.className = 'history-item';
+    div.innerHTML = `
+      <span class="history-num">${i + 1}</span>
+      <div class="history-icon">
+        <svg viewBox="0 0 20 20"><path d="M9 15V5l7-2v10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="15" r="3" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="13" r="3" stroke="currentColor" stroke-width="1.8"/></svg>
+      </div>
+      <div class="history-info">
+        <div class="history-name">${item.name}</div>
+        <div class="history-meta">WAV · 44.1 kHz · ${size} · ${dateStr}</div>
+      </div>
+      <span class="history-status">✓ Procesado</span>
+      <button class="btn-history-dl" title="Descargar" data-url="${item.url || ''}" data-name="${item.name}" data-batch="${item.batchId || ''}">
+        <svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>`;
+    historyList.appendChild(div);
+  });
+
+  // Descargar desde historial
+  historyList.querySelectorAll('.btn-history-dl').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.url) {
+        const a = document.createElement('a');
+        a.href = btn.dataset.url;
+        a.download = btn.dataset.name;
+        a.click();
+      } else if (btn.dataset.batch) {
+        window.location.href = `${API_BASE}/batch/${btn.dataset.batch}/download`;
+      } else {
+        alert('Archivo no disponible. Vuelve a procesarlo.');
+      }
+    });
+  });
+}
+
+// Limpiar historial
+document.getElementById('btnHistoryClear')?.addEventListener('click', () => {
+  if (confirm('¿Limpiar todo el historial?')) {
+    localStorage.removeItem('flh_history');
+    renderHistory();
+  }
+});
+
+// Ajustes — sincronizar con controles del procesador
+document.getElementById('settingLevel')?.addEventListener('change', e => {
+  const levelSel = document.getElementById('level');
+  if (levelSel) levelSel.value = e.target.value;
+});
+document.getElementById('settingBpm')?.addEventListener('change', e => {
+  const bpmInput = document.getElementById('bpm');
+  if (bpmInput) bpmInput.value = e.target.value;
+});
+
 // ── Añadir a completadas (col 3) ────────────────────────────
 function addDone({ name, size, url, orig, batchId }) {
   doneFiles.push({ name, size, url, orig, batchId });
   totalProcessed++;
   statToday.textContent = totalProcessed;
   doneBadge.textContent = doneFiles.length + ' completadas';
+  // Guardar en historial
+  saveToHistory({ name, size, url, orig, batchId });
   renderDone();
 }
 
@@ -518,10 +658,25 @@ function updateTimer() {
   }
 }
 
-// ── Nav tabs (visual only) ──────────────────────────────────
+// ── Nav tabs ────────────────────────────────────────────────
+const VIEWS = {
+  processor: document.getElementById('viewProcessor'),
+  history:   document.getElementById('viewHistory'),
+  settings:  document.getElementById('viewSettings'),
+  presets:   document.getElementById('viewPresets'),
+};
+
 document.querySelectorAll('.nav-tab').forEach(t => {
   t.addEventListener('click', () => {
+    const tab = t.dataset.tab;
+    // Activar tab
     document.querySelectorAll('.nav-tab').forEach(x => x.classList.remove('active'));
     t.classList.add('active');
+    // Mostrar vista
+    Object.entries(VIEWS).forEach(([key, el]) => {
+      if (el) el.style.display = key === tab ? '' : 'none';
+    });
+    // Si es historial, renderizarlo
+    if (tab === 'history') renderHistory();
   });
 });

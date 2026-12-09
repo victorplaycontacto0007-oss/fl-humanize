@@ -14,7 +14,8 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, File, UploadFile, Form, HTTPException
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Depends, Request
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -222,7 +223,29 @@ def process_file(src: str, dst: str, level: str, bpm: float):
 # Helpers de jobs
 # ---------------------------------------------------------------------------
 
-def new_file_state(name: str) -> dict:
+_bearer = HTTPBearer(auto_error=False)
+
+async def require_auth(
+    request: Request,
+    creds: HTTPAuthorizationCredentials = Depends(_bearer)
+):
+    """Verifica JWT de Supabase. Si Supabase no está configurado, permite todo."""
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        return  # Supabase no configurado — sin restricción
+    if not creds:
+        raise HTTPException(401, 'No autenticado. Inicia sesión.')
+    sb = get_supabase()
+    if not sb:
+        return
+    try:
+        user = sb.auth.get_user(creds.credentials)
+        if not user or not user.user:
+            raise HTTPException(401, 'Sesión inválida. Inicia sesión de nuevo.')
+    except Exception:
+        raise HTTPException(401, 'Token inválido. Inicia sesión de nuevo.')
+
+
+
     return {
         'name':  name,
         'stage': 'upload',   # upload | convert | process | save | done | error
@@ -310,11 +333,21 @@ def health():
     return {'status': 'ok', 'supabase': sb}
 
 
+@app.get('/config')
+def config():
+    """Expone credenciales publicas de Supabase al frontend."""
+    return JSONResponse({
+        'supabase_url': SUPABASE_URL,
+        'supabase_key': SUPABASE_KEY,
+    })
+
+
 @app.post('/process')
 async def process_single(
     file:  UploadFile = File(...),
     level: str        = Form(default='Moderado'),
     bpm:   float      = Form(default=120.0),
+    _auth = Depends(require_auth),
 ):
     """Archivo unico — devuelve WAV directo."""
     ext = Path(file.filename).suffix.lower()
@@ -354,6 +387,7 @@ async def process_batch(
     files: list[UploadFile] = File(...),
     level: str              = Form(default='Moderado'),
     bpm:   float            = Form(default=120.0),
+    _auth = Depends(require_auth),
 ):
     if not files:
         raise HTTPException(400, 'Sin archivos')

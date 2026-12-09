@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>FL Humanize Pro — Acceso</title>
+  <link rel="stylesheet" href="style.css"/>
+  <link rel="stylesheet" href="login.css"/>
+</head>
+<body class="login-body">
+
+  <div class="login-wrap">
+
+    <!-- Logo -->
+    <div class="login-brand">
+      <svg class="login-brand-icon" viewBox="0 0 48 48" fill="none">
+        <rect width="48" height="48" rx="14" fill="#7c5cfc"/>
+        <path d="M8 24 Q12 13 16 24 Q20 35 24 24 Q28 13 32 24 Q36 35 40 24"
+              stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <h1 class="login-title">FL Humanize <span class="pro">Pro</span></h1>
+        <p class="login-sub">Convierte y humaniza tus canciones con calidad profesional</p>
+      </div>
+    </div>
+
+    <!-- Card -->
+    <div class="login-card">
+      <h2 class="login-card-title">Iniciar sesión</h2>
+      <p class="login-card-sub">Accede con tu cuenta autorizada</p>
+
+      <form id="loginForm" autocomplete="on">
+
+        <div class="field-group">
+          <label for="email">Correo electrónico</label>
+          <div class="input-wrap" id="emailWrap">
+            <svg viewBox="0 0 20 20"><path d="M2 5h16v10H2z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M2 5l8 7 8-7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <input type="email" id="email" name="email"
+                   placeholder="tu@correo.com" autocomplete="email" required/>
+          </div>
+          <span class="field-error" id="emailErr"></span>
+        </div>
+
+        <div class="field-group">
+          <label for="password">Contraseña</label>
+          <div class="input-wrap" id="passWrap">
+            <svg viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="9" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 9V6a3 3 0 016 0v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="13.5" r="1.2" fill="currentColor"/></svg>
+            <input type="password" id="password" name="password"
+                   placeholder="••••••••" autocomplete="current-password" required/>
+            <button type="button" class="btn-eye" id="btnEye" tabindex="-1">
+              <svg id="eyeIcon" viewBox="0 0 20 20"><path d="M2 10s3-6 8-6 8 6 8 6-3 6-8 6-8-6-8-6z" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.6"/></svg>
+            </button>
+          </div>
+          <span class="field-error" id="passErr"></span>
+        </div>
+
+        <div class="login-options">
+          <label class="remember-wrap">
+            <input type="checkbox" id="remember"/>
+            <span>Recordarme</span>
+          </label>
+          <button type="button" class="btn-forgot" id="btnForgot">
+            ¿Olvidaste tu contraseña?
+          </button>
+        </div>
+
+        <!-- Error global -->
+        <div class="login-error" id="loginError" style="display:none">
+          <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.6"/><path d="M10 6v5M10 13v1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span id="loginErrorMsg"></span>
+        </div>
+
+        <button type="submit" class="btn-login" id="btnLogin">
+          <span id="btnLoginText">Iniciar sesión</span>
+          <svg id="btnLoginSpinner" class="spinner" viewBox="0 0 24 24" style="display:none">
+            <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" fill="none" stroke-dasharray="31.4" stroke-dashoffset="10"/>
+          </svg>
+        </button>
+
+      </form>
+    </div>
+
+    <!-- Footer -->
+    <p class="login-footer">
+      FL Humanize Pro · Acceso restringido
+    </p>
+
+  </div>
+
+  <!-- Modal recuperar contraseña -->
+  <div class="modal-overlay" id="modalOverlay" style="display:none">
+    <div class="modal">
+      <h3>Recuperar contraseña</h3>
+      <p>Ingresa tu correo y te enviaremos un enlace para restablecer tu contraseña.</p>
+      <div class="input-wrap">
+        <svg viewBox="0 0 20 20"><path d="M2 5h16v10H2z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M2 5l8 7 8-7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input type="email" id="resetEmail" placeholder="tu@correo.com"/>
+      </div>
+      <div class="modal-error" id="modalError" style="display:none"></div>
+      <div class="modal-success" id="modalSuccess" style="display:none">
+        ✅ Enlace enviado. Revisa tu correo.
+      </div>
+      <div class="modal-actions">
+        <button class="btn-modal-cancel" id="btnModalCancel">Cancelar</button>
+        <button class="btn-modal-send"   id="btnModalSend">Enviar enlace</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Supabase CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="auth.js"></script>
+</body>
+</html>

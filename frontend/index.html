@@ -44,7 +44,7 @@
 </nav>
 
 <!-- ══ MAIN ════════════════════════════════════════════════ -->
-<main class="app-grid">
+<main class="app-grid" id="viewProcessor">
 
   <!-- ── COL 1: SUBIR ────────────────────────────────────── -->
   <section class="card col-upload">
@@ -76,7 +76,7 @@
     <!-- Lista de archivos pendientes -->
     <div class="queue-list" id="queueList" style="display:none"></div>
 
-    <!-- Configuración -->
+    <!-- Configuración simplificada (sin cadena de efectos) -->
     <div class="config-section">
       <h3>Configuración de procesamiento</h3>
 
@@ -101,23 +101,6 @@
       <div class="bpm-wrap">
         <svg viewBox="0 0 20 20"><path d="M10 3v14M6 7l4-4 4 4M6 17l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <input type="number" id="bpm" value="120" min="40" max="300"/>
-      </div>
-
-      <label class="config-label">
-        Cadena de efectos
-        <span class="tooltip-icon" title="Efectos aplicados en orden">ⓘ</span>
-      </label>
-      <div class="fx-grid">
-        <label class="fx-chip"><input type="checkbox" checked disabled/> Pitch Shift +2st</label>
-        <label class="fx-chip"><input type="checkbox" checked disabled/> Noise Gate</label>
-        <label class="fx-chip"><input type="checkbox" checked disabled/> Compresor</label>
-        <label class="fx-chip"><input type="checkbox" checked disabled/> DeEsser</label>
-        <label class="fx-chip"><input type="checkbox" checked disabled/> EQ 3 bandas</label>
-        <label class="fx-chip"><input type="checkbox" checked disabled/> D-Delay</label>
-        <label class="fx-chip"><input type="checkbox" checked disabled/> Graphic EQ</label>
-        <label class="fx-chip"><input type="checkbox" checked disabled/> Studio Reverb</label>
-        <label class="fx-chip"><input type="checkbox" checked disabled/> D-Delay+</label>
-        <label class="fx-chip"><input type="checkbox" checked disabled/> Loudnorm LUFS</label>
       </div>
     </div>
 
@@ -258,6 +241,95 @@
 
 </main>
 
+<!-- ══ HISTORIAL ═══════════════════════════════════════════ -->
+<div id="viewHistory" style="display:none; padding:16px;">
+  <div class="history-card">
+    <div class="history-header">
+      <h2>Historial de procesamiento</h2>
+      <button class="btn-history-clear" id="btnHistoryClear">🗑 Limpiar historial</button>
+    </div>
+    <div id="historyEmpty" class="history-empty">
+      <svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="20" stroke="#2e2e40" stroke-width="2"/><path d="M16 24h16M24 16v16" stroke="#2e2e40" stroke-width="2.5" stroke-linecap="round"/></svg>
+      <p>No hay canciones procesadas todavía.<br/>Procesa una canción para verla aquí.</p>
+    </div>
+    <div id="historyList" class="history-list"></div>
+  </div>
+</div>
+
+<!-- ══ AJUSTES ══════════════════════════════════════════════ -->
+<div id="viewSettings" style="display:none; padding:16px;">
+  <div class="history-card">
+    <div class="history-header">
+      <h2>Ajustes</h2>
+    </div>
+    <div class="settings-grid">
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-name">Nivel por defecto</span>
+          <span class="setting-desc">Nivel de humanización al abrir la app</span>
+        </div>
+        <select class="setting-select" id="settingLevel">
+          <option value="Suave">Suave</option>
+          <option value="Moderado" selected>Moderado</option>
+          <option value="Avanzado">Avanzado</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-name">BPM por defecto</span>
+          <span class="setting-desc">Tempo usado cuando no se especifica</span>
+        </div>
+        <input type="number" class="setting-input" id="settingBpm" value="120" min="40" max="300"/>
+      </div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-name">Guardar en Supabase</span>
+          <span class="setting-desc">Almacena los archivos procesados en la nube</span>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="settingSupabase" checked/>
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ PRESETS ══════════════════════════════════════════════ -->
+<div id="viewPresets" style="display:none; padding:16px;">
+  <div class="history-card">
+    <div class="history-header">
+      <h2>Presets de procesamiento</h2>
+    </div>
+    <div class="presets-grid">
+      <div class="preset-card active-preset">
+        <div class="preset-icon">🎵</div>
+        <div class="preset-info">
+          <span class="preset-name">BandLab Pro</span>
+          <span class="preset-desc">Pitch +2st · Gate · Comp · DeEsser · EQ · Delay · Reverb</span>
+        </div>
+        <span class="preset-badge">Activo</span>
+      </div>
+      <div class="preset-card">
+        <div class="preset-icon">🎙</div>
+        <div class="preset-info">
+          <span class="preset-name">Vocal Clean</span>
+          <span class="preset-desc">Optimizado para voces — próximamente</span>
+        </div>
+        <span class="preset-badge soon">Pronto</span>
+      </div>
+      <div class="preset-card">
+        <div class="preset-icon">🥁</div>
+        <div class="preset-info">
+          <span class="preset-name">Trap / Urban</span>
+          <span class="preset-desc">Graves potentes y altas frecuencias — próximamente</span>
+        </div>
+        <span class="preset-badge soon">Pronto</span>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ══ STATUS BAR ══════════════════════════════════════════ -->
 <footer class="status-bar">
   <div class="status-item green">
@@ -282,6 +354,7 @@
   </div>
 </footer>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
