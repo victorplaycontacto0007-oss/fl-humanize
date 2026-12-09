@@ -1,115 +1,247 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FL Humanize — Convierte tu música</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>FL Humanize Pro</title>
+  <link rel="stylesheet" href="style.css"/>
 </head>
 <body>
-  <div class="container">
 
-    <header>
-      <h1>🎵 FL <span>Humanize</span></h1>
-      <p class="subtitle">Procesa una canción o un lote completo con el preset profesional BandLab</p>
-    </header>
-
-    <main>
-
-      <!-- Zona de subida -->
-      <div class="drop-zone" id="dropZone">
-        <div class="drop-icon">📂</div>
-        <p class="drop-text">Arrastra tus archivos <strong>.wav</strong> aquí</p>
-        <p class="drop-sub">Puedes seleccionar varios a la vez — se procesan uno por uno</p>
-        <input type="file" id="fileInput" accept=".wav" multiple hidden />
-      </div>
-
-      <!-- Lista de archivos seleccionados -->
-      <div id="fileList" style="display:none">
-        <div class="file-list-header">
-          <span id="fileCount"></span>
-          <button class="btn-remove-all" id="btnRemoveAll">✕ Quitar todos</button>
-        </div>
-        <div class="file-items" id="fileItems"></div>
-      </div>
-
-      <!-- Ajustes -->
-      <div class="settings">
-        <div class="setting-group">
-          <label for="level">Nivel de procesamiento</label>
-          <select id="level">
-            <option value="Suave">Suave — cambios mínimos</option>
-            <option value="Moderado" selected>Moderado — recomendado</option>
-            <option value="Avanzado">Avanzado — máximo impacto</option>
-          </select>
-        </div>
-        <div class="setting-group">
-          <label for="bpm">BPM de las canciones</label>
-          <input type="number" id="bpm" value="120" min="40" max="300" />
-        </div>
-      </div>
-
-      <!-- Boton procesar -->
-      <button class="btn-process" id="btnProcess" disabled>
-        ⚡ Procesar canciones
-      </button>
-
-      <!-- Progreso del lote -->
-      <div class="batch-progress" id="batchProgress" style="display:none">
-        <div class="batch-header">
-          <span class="batch-title">Procesando lote...</span>
-          <span class="batch-counter" id="batchCounter">0 / 0</span>
-        </div>
-        <div class="progress-bar">
-          <div class="progress-fill" id="progressFill"></div>
-        </div>
-        <div class="batch-current" id="batchCurrent">Preparando...</div>
-        <!-- Lista de resultados en tiempo real -->
-        <div class="batch-results" id="batchResults"></div>
-      </div>
-
-      <!-- Resultado final -->
-      <div class="result" id="result" style="display:none">
-        <div class="result-icon">✅</div>
-        <p class="result-title" id="resultTitle"></p>
-        <a class="btn-download" id="btnDownload" download>
-          ⬇️ Descargar ZIP con todas las canciones
-        </a>
-        <button class="btn-new" id="btnNew">Procesar otro lote</button>
-      </div>
-
-      <!-- Error -->
-      <div class="error" id="errorBox" style="display:none">
-        <div class="error-icon">❌</div>
-        <p class="error-msg" id="errorMsg"></p>
-        <button class="btn-new" id="btnRetry">Intentar de nuevo</button>
-      </div>
-
-    </main>
-
-    <!-- Cadena de efectos -->
-    <section class="chain">
-      <h2>Cadena de efectos aplicados</h2>
-      <div class="chain-steps">
-        <div class="step"><span>1</span>Pitch Shift +2st</div>
-        <div class="step"><span>2</span>Noise Gate</div>
-        <div class="step"><span>3</span>Compresor</div>
-        <div class="step"><span>4</span>DeEsser</div>
-        <div class="step"><span>5</span>EQ 3 bandas</div>
-        <div class="step"><span>6</span>D-Delay</div>
-        <div class="step"><span>7</span>Graphic EQ</div>
-        <div class="step"><span>8</span>Studio Reverb</div>
-        <div class="step"><span>9</span>D-Delay+</div>
-        <div class="step"><span>10</span>Loudnorm LUFS</div>
-      </div>
-    </section>
-
-    <footer>
-      <p>FL Humanize v6 — Preset BandLab · WAV 24-bit · 44100 Hz</p>
-    </footer>
-
+<!-- ══ NAVBAR ══════════════════════════════════════════════ -->
+<nav class="navbar">
+  <div class="nav-brand">
+    <svg class="brand-icon" viewBox="0 0 36 36" fill="none">
+      <rect width="36" height="36" rx="10" fill="#7c5cfc"/>
+      <path d="M6 18 Q9 10 12 18 Q15 26 18 18 Q21 10 24 18 Q27 26 30 18" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    </svg>
+    <span class="brand-name">FL Humanize <span class="pro">Pro</span></span>
   </div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" data-tab="processor">
+      <svg viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      Procesador
+    </button>
+    <button class="nav-tab" data-tab="history">
+      <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M10 6v4l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      Historial
+    </button>
+    <button class="nav-tab" data-tab="settings">
+      <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      Ajustes
+    </button>
+    <button class="nav-tab" data-tab="presets">
+      <svg viewBox="0 0 20 20"><path d="M4 6h12M4 10h8M4 14h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      Presets
+    </button>
+  </div>
+  <div class="nav-right">
+    <div class="user-pill">
+      <div class="user-avatar">V</div>
+      <span>Victorh4k</span>
+    </div>
+  </div>
+</nav>
 
-  <script src="app.js"></script>
+<!-- ══ MAIN ════════════════════════════════════════════════ -->
+<main class="app-grid">
+
+  <!-- ── COL 1: SUBIR ────────────────────────────────────── -->
+  <section class="card col-upload">
+    <div class="card-header">
+      <div class="card-num">
+        <svg viewBox="0 0 20 20"><path d="M10 14V6M6 10l4-4 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div>
+        <h2>1. Subir canciones</h2>
+        <p class="card-sub">Arrastra tus archivos aquí o haz clic para seleccionar</p>
+      </div>
+    </div>
+
+    <div class="drop-zone" id="dropZone">
+      <svg class="drop-cloud" viewBox="0 0 64 64" fill="none">
+        <path d="M20 44c-6.6 0-12-5.4-12-12 0-6 4.3-11 10-12 1.4-5.6 6.4-10 12.5-10 7.2 0 13 5.8 13 13h1.5C49 23 53 27 53 32s-4 9-9 9H20z" stroke="#7c5cfc" stroke-width="2" fill="none"/>
+        <path d="M32 36v-10M28 30l4-4 4 4" stroke="#7c5cfc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <p class="drop-main">Arrastra y suelta archivos de audio</p>
+      <p class="drop-or">o</p>
+      <button class="btn-select" id="btnSelect">
+        <svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M7 10h6M10 7v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Seleccionar archivos
+      </button>
+      <p class="drop-hint">Formatos: WAV, MP3, FLAC, M4A (Máx. 150 MB c/u)</p>
+      <input type="file" id="fileInput" accept=".wav,.mp3,.flac,.m4a" multiple hidden/>
+    </div>
+
+    <!-- Lista de archivos pendientes -->
+    <div class="queue-list" id="queueList" style="display:none"></div>
+
+    <!-- Configuración -->
+    <div class="config-section">
+      <h3>Configuración de procesamiento</h3>
+
+      <label class="config-label">
+        Nivel de procesamiento
+        <span class="tooltip-icon" title="Intensidad de los efectos aplicados">ⓘ</span>
+      </label>
+      <div class="select-wrap">
+        <svg viewBox="0 0 20 20"><path d="M3 6h14M6 10h8M8 14h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <select id="level">
+          <option value="Suave">Suave — Cambios mínimos</option>
+          <option value="Moderado" selected>Moderado — Recomendado</option>
+          <option value="Avanzado">Avanzado — Máximo impacto</option>
+        </select>
+        <svg class="chevron" viewBox="0 0 20 20"><path d="M5 7l5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+
+      <label class="config-label">
+        BPM de las canciones (opcional)
+        <span class="tooltip-icon" title="Tempo para calcular el delay rítmico">ⓘ</span>
+      </label>
+      <div class="bpm-wrap">
+        <svg viewBox="0 0 20 20"><path d="M10 3v14M6 7l4-4 4 4M6 17l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <input type="number" id="bpm" value="120" min="40" max="300"/>
+      </div>
+
+      <label class="config-label">
+        Cadena de efectos
+        <span class="tooltip-icon" title="Efectos aplicados en orden">ⓘ</span>
+      </label>
+      <div class="fx-grid">
+        <label class="fx-chip"><input type="checkbox" checked disabled/> Pitch Shift +2st</label>
+        <label class="fx-chip"><input type="checkbox" checked disabled/> Noise Gate</label>
+        <label class="fx-chip"><input type="checkbox" checked disabled/> Compresor</label>
+        <label class="fx-chip"><input type="checkbox" checked disabled/> DeEsser</label>
+        <label class="fx-chip"><input type="checkbox" checked disabled/> EQ 3 bandas</label>
+        <label class="fx-chip"><input type="checkbox" checked disabled/> D-Delay</label>
+        <label class="fx-chip"><input type="checkbox" checked disabled/> Graphic EQ</label>
+        <label class="fx-chip"><input type="checkbox" checked disabled/> Studio Reverb</label>
+        <label class="fx-chip"><input type="checkbox" checked disabled/> D-Delay+</label>
+        <label class="fx-chip"><input type="checkbox" checked disabled/> Loudnorm LUFS</label>
+      </div>
+    </div>
+
+    <button class="btn-process" id="btnProcess" disabled>
+      <svg viewBox="0 0 20 20"><polygon points="6,4 16,10 6,16" fill="currentColor"/></svg>
+      Procesar canciones
+    </button>
+  </section>
+
+  <!-- ── COL 2: PROCESANDO ───────────────────────────────── -->
+  <section class="card col-process">
+    <div class="card-header">
+      <div class="card-num processing" id="processingIcon">
+        <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M10 6v4l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </div>
+      <div>
+        <h2>2. Procesando</h2>
+        <p class="card-sub">Conversión y humanización en tiempo real</p>
+      </div>
+    </div>
+
+    <!-- Círculo de progreso -->
+    <div class="circle-wrap">
+      <svg class="circle-svg" viewBox="0 0 120 120">
+        <circle class="circle-bg" cx="60" cy="60" r="52"/>
+        <circle class="circle-fg" id="circleFg" cx="60" cy="60" r="52"
+                stroke-dasharray="326.7" stroke-dashoffset="326.7"/>
+      </svg>
+      <div class="circle-inner">
+        <div class="circle-pct" id="circlePct">0%</div>
+        <div class="circle-label" id="circleLabel">En espera</div>
+      </div>
+    </div>
+
+    <div class="current-file" id="currentFile">
+      <svg viewBox="0 0 20 20"><path d="M4 3h8l4 4v10H4z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 3v4h4" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <div>
+        <div class="cf-name" id="cfName">—</div>
+        <div class="cf-sub" id="cfSub">Esperando archivos...</div>
+      </div>
+    </div>
+
+    <div class="progress-bar-flat">
+      <div class="progress-bar-fill" id="progressFlat"></div>
+    </div>
+
+    <div class="time-row">
+      <div class="time-item">
+        <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M10 6v4l2.5 2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Tiempo transcurrido</span>
+        <strong id="timeElapsed">00:00:00</strong>
+      </div>
+      <div class="time-item">
+        <svg viewBox="0 0 20 20"><path d="M10 3v2M10 15v2M3 10h2M15 10h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="10" r="4" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>Tiempo estimado</span>
+        <strong id="timeEst">—</strong>
+      </div>
+    </div>
+
+    <!-- Cola -->
+    <div class="queue-section">
+      <h3 class="queue-title" id="queueTitle">Cola de procesamiento (0)</h3>
+      <div class="queue-items" id="queueItems"></div>
+    </div>
+  </section>
+
+  <!-- ── COL 3: COMPLETADAS ──────────────────────────────── -->
+  <section class="card col-done">
+    <div class="card-header">
+      <div class="card-num done" id="doneIcon">
+        <svg viewBox="0 0 20 20"><path d="M4 10l4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div>
+        <h2>3. Procesadas con éxito</h2>
+        <p class="card-sub">Tus canciones listas para descargar</p>
+      </div>
+      <span class="done-badge" id="doneBadge">0 completadas</span>
+    </div>
+
+    <div class="done-list" id="doneList">
+      <div class="done-empty" id="doneEmpty">
+        <svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="20" stroke="#2e2e40" stroke-width="2"/><path d="M16 24l5 5 11-11" stroke="#2e2e40" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <p>Las canciones procesadas aparecerán aquí</p>
+      </div>
+    </div>
+
+    <div class="done-actions">
+      <button class="btn-dl-all" id="btnDlAll" disabled>
+        <svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 16h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Descargar todo
+      </button>
+      <button class="btn-secondary" id="btnClear">
+        <svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Limpiar lista
+      </button>
+    </div>
+  </section>
+
+</main>
+
+<!-- ══ STATUS BAR ══════════════════════════════════════════ -->
+<footer class="status-bar">
+  <div class="status-item green">
+    <svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor"/></svg>
+    Sistema listo
+  </div>
+  <div class="status-item">
+    <svg viewBox="0 0 20 20"><path d="M9 18V6M5 10l4-4 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Procesadas hoy: <strong id="statToday">0</strong>
+  </div>
+  <div class="status-item">
+    <svg viewBox="0 0 20 20"><path d="M3 6h14M6 10h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    En cola: <strong id="statQueue">0</strong>
+  </div>
+  <div class="status-item">
+    <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M10 6v4l2 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    Tiempo total: <strong id="statTime">00:00:00</strong>
+  </div>
+  <div class="status-item">
+    <svg viewBox="0 0 20 20"><path d="M3 10 Q6 4 10 10 Q14 16 17 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+    Calidad: <strong>Profesional</strong>
+  </div>
+</footer>
+
+<script src="app.js"></script>
 </body>
 </html>
