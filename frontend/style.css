@@ -1,0 +1,242 @@
+/* ── Reset & base ─────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #0f0f13;
+  --surface:  #1a1a24;
+  --surface2: #22222f;
+  --border:   #2e2e40;
+  --accent:   #7c5cfc;
+  --accent2:  #a97dff;
+  --green:    #3ecf8e;
+  --red:      #f06565;
+  --text:     #e8e8f0;
+  --muted:    #8888a8;
+  --radius:   14px;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 15px;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 32px 16px 64px;
+}
+
+/* ── Container ───────────────────────────────────────────── */
+.container {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* ── Header ──────────────────────────────────────────────── */
+header { text-align: center; }
+header h1 { font-size: 2rem; font-weight: 700; letter-spacing: -0.5px; }
+header h1 span { color: var(--accent2); }
+.subtitle { color: var(--muted); margin-top: 6px; font-size: 0.95rem; }
+
+/* ── Main card ───────────────────────────────────────────── */
+main {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ── Drop zone ───────────────────────────────────────────── */
+.drop-zone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 40px 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+.drop-zone:hover, .drop-zone.drag-over {
+  border-color: var(--accent);
+  background: rgba(124,92,252,0.07);
+}
+.drop-icon { font-size: 2.5rem; margin-bottom: 10px; }
+.drop-text { font-size: 1rem; font-weight: 500; }
+.drop-sub  { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+
+/* ── File info ───────────────────────────────────────────── */
+.file-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+.file-icon  { font-size: 1.4rem; }
+.file-name  { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-size  { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+.btn-remove {
+  background: none; border: none; color: var(--muted);
+  cursor: pointer; font-size: 1rem; padding: 2px 6px;
+  border-radius: 6px; transition: color 0.2s, background 0.2s;
+}
+.btn-remove:hover { color: var(--red); background: rgba(240,101,101,0.1); }
+
+/* ── Settings ────────────────────────────────────────────── */
+.settings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+@media (max-width: 480px) { .settings { grid-template-columns: 1fr; } }
+
+.setting-group { display: flex; flex-direction: column; gap: 6px; }
+.setting-group label { font-size: 0.82rem; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; }
+.setting-group select,
+.setting-group input {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 10px 12px;
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.setting-group select:focus,
+.setting-group input:focus { border-color: var(--accent); }
+
+/* ── Buttons ─────────────────────────────────────────────── */
+.btn-process {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, opacity 0.2s, transform 0.1s;
+}
+.btn-process:hover:not(:disabled) { background: var(--accent2); transform: translateY(-1px); }
+.btn-process:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btn-download {
+  display: inline-block;
+  background: var(--green);
+  color: #0f0f13;
+  border: none;
+  border-radius: 10px;
+  padding: 13px 24px;
+  font-size: 1rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: opacity 0.2s, transform 0.1s;
+}
+.btn-download:hover { opacity: 0.88; transform: translateY(-1px); }
+
+.btn-new {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 10px;
+  padding: 11px 20px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+.btn-new:hover { border-color: var(--accent); color: var(--accent2); }
+
+/* ── Progress ────────────────────────────────────────────── */
+.progress-wrap { display: flex; flex-direction: column; gap: 8px; }
+.progress-bar {
+  height: 8px;
+  background: var(--surface2);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  border-radius: 99px;
+  transition: width 0.3s ease;
+  animation: pulse 1.5s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.65; }
+}
+.progress-text { font-size: 0.88rem; color: var(--muted); text-align: center; }
+
+/* ── Result ──────────────────────────────────────────────── */
+.result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+.result-icon  { font-size: 2.5rem; }
+.result-title { font-weight: 600; font-size: 1.05rem; }
+
+/* ── Error ───────────────────────────────────────────────── */
+.error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.error-icon { font-size: 2rem; }
+.error-msg  { color: var(--red); font-size: 0.92rem; }
+
+/* ── Chain section ───────────────────────────────────────── */
+.chain {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+}
+.chain h2 { font-size: 0.9rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 16px; }
+.chain-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+.step span {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* ── Footer ──────────────────────────────────────────────── */
+footer { text-align: center; color: var(--muted); font-size: 0.8rem; }
